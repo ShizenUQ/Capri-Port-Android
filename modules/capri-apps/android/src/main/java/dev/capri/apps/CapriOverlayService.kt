@@ -1,0 +1,817 @@
+package dev.capri.apps
+
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ImageDecoder
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.TextView
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
+import kotlin.random.Random
+
+/**
+ * Capri outside the app, behaving as on Capri Desktop: she stays at the height she was put, floating,
+ * stands (9-16 s), walks (10-18 s) or sits (30 s); her eye shows while she listens or thinks and her
+ * face in its frame while she talks. Dragged, she stays put for a while. Held, she's being petted;
+ * held too long, she gets scared. A tap does nothing; touches can also be set to pass through her.
+ */
+class CapriOverlayService : Service() {
+  companion object {
+    private const val CHANNEL = "capri_overlay"
+    private const val NOTIFICATION_ID = 4711
+    private const val ACTION_STOP = "dev.capri.apps.overlay.STOP"
+    private const val ACTION_TOUCH = "dev.capri.apps.overlay.TOUCH"
+    private const val PREFS = "capri_overlay"
+    private const val THROUGH = "through"
+    private const val POLL_MS = 3000L
+    private const val NAG_EVERY_MS = 20 * 60 * 1000L
+    private const val PET_AFTER_MS = 600L
+    private const val SCARE_AFTER_MS = 2500L
+
+    @Volatile var instance: CapriOverlayService? = null
+      private set
+
+    fun start(context: Context, lang: String, name: String, voice: Boolean, visible: Boolean, lines: String) {
+      CapriReactions.setLines(lines)
+      val intent = Intent(context, CapriOverlayService::class.java)
+        .putExtra("lang", lang).putExtra("name", name).putExtra("voice", voice).putExtra("visible", visible)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
+    }
+
+    fun stop(context: Context) {
+      context.stopService(Intent(context, CapriOverlayService::class.java))
+    }
+
+    fun isTouchThrough(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(THROUGH, false)
+
+    fun setTouchThrough(context: Context, on: Boolean) {
+      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(THROUGH, on).apply()
+      instance?.applyTouch()
+    }
+  }
+
+  private enum class Behaviour { STILL, WALKING, SITTING }
+
+  private val main = Handler(Looper.getMainLooper())
+  private lateinit var wm: WindowManager
+  private var root: FrameLayout? = null
+  private var sprite: ImageView? = null
+  private var hand: ImageView? = null
+  private var closeUp: CapriCloseUp? = null
+  private var bubble: CapriBubble? = null
+  /** The ✕ at the bottom while she's dragged: dropped on it, she closes */
+  private var closeTarget: TextView? = null
+  private lateinit var closeParams: WindowManager.LayoutParams
+  private lateinit var spriteParams: WindowManager.LayoutParams
+  private lateinit var bubbleParams: WindowManager.LayoutParams
+  private var overClose = false
+  private val drawables = HashMap<String, Drawable>()
+  private var mood = ""
+
+  private var name = ""
+  private var voice = true
+  private var wantVisible = false
+
+  /** Top-left of her square; the close-ups are placed around it */
+  private var posX = 0f
+  private var posY = 0f
+  private var look = Look.BODY
+  private var behaviour = Behaviour.STILL
+  private var goingRight = false
+  private var dragging = false
+  private var petting = false
+  private var scared = false
+  /** No roaming until then: just dragged, a reaction playing... */
+  private var restUntil = 0L
+  private var lastTouched = SystemClock.uptimeMillis()
+  private var lastTick = 0L
+
+  /** What the app says she's doing when there's no voice playing: "rest", "think" or "talk" */
+  private var told = "rest"
+  private var toldText: String? = null
+
+  // What's in front
+  private var frontPkg = ""
+  private var frontSince = 0L
+  private var nextNagAt = 0L
+  private var lastLineAt = 0L
+  private val lastLineFor = HashMap<String, Long>()
+  private var lastIdleLineAt = System.currentTimeMillis()
+
+  private val audio by lazy { getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+  private fun dp(v: Float): Int = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics).toInt()
+  private val size by lazy { dp(150f) }
+  /** Room above and below her for floating */
+  private val bob by lazy { dp(7f) }
+  private val screenW get() = resources.displayMetrics.widthPixels
+  private val screenH get() = resources.displayMetrics.heightPixels
+
+  override fun onBind(intent: Intent?): IBinder? = null
+
+  override fun onCreate() {
+    super.onCreate()
+    instance = this
+    wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+  }
+
+  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    if (intent?.action == ACTION_STOP) {
+      stopSelf()
+      return START_NOT_STICKY
+    }
+    if (intent?.action == ACTION_TOUCH) {
+      setTouchThrough(this, !isTouchThrough(this))
+      goForeground()
+      return START_STICKY
+    }
+    goForeground()
+    intent?.let {
+      name = it.getStringExtra("name") ?: name
+      voice = it.getBooleanExtra("voice", voice)
+      wantVisible = it.getBooleanExtra("visible", wantVisible)
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+      stopSelf()
+      return START_NOT_STICKY
+    }
+    if (root == null) {
+      buildWindows()
+      CapriVoice.onChange = { main.post { refresh() } }
+      main.postDelayed(think, 4000)
+      main.postDelayed(poll, POLL_MS)
+    }
+    applyVisibility()
+    return START_STICKY
+  }
+
+  override fun onDestroy() {
+    instance = null
+    CapriVoice.onChange = null
+    main.removeCallbacksAndMessages(null)
+    closeUp?.release()
+    for (view in listOf(root, bubble, closeTarget)) {
+      try {
+        view?.let { wm.removeView(it) }
+      } catch (_: Exception) {
+      }
+    }
+    root = null
+    bubble = null
+    closeTarget = null
+    closeUp = null
+    super.onDestroy()
+  }
+
+  // ---------- notification ----------
+
+  private fun goForeground() {
+    val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm.getNotificationChannel(CHANNEL) == null) {
+      nm.createNotificationChannel(NotificationChannel(CHANNEL, CapriReactions.text("channel", "Floating Capri"), NotificationManager.IMPORTANCE_LOW))
+    }
+    val open = packageManager.getLaunchIntentForPackage(packageName)?.let {
+      PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+    fun action(code: Int, name: String, label: String): Notification.Action {
+      val intent = PendingIntent.getService(this, code, Intent(this, CapriOverlayService::class.java).setAction(name), PendingIntent.FLAG_IMMUTABLE)
+      return Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, applicationInfo.icon), label, intent).build()
+    }
+    val touchLabel = if (isTouchThrough(this)) CapriReactions.text("touchOn", "Let me touch her") else CapriReactions.text("touchOff", "Touch through her")
+    val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(this)
+    val notification = builder
+      .setSmallIcon(applicationInfo.icon)
+      .setContentTitle(CapriReactions.text("notifTitle", "Capri is on your screen"))
+      .setContentText(CapriReactions.text("notifText", "Tap to open the app"))
+      .setContentIntent(open)
+      .setOngoing(true)
+      .addAction(action(1, ACTION_STOP, CapriReactions.text("hide", "Hide")))
+      .addAction(action(2, ACTION_TOUCH, touchLabel))
+      .build()
+    if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+    else startForeground(NOTIFICATION_ID, notification)
+  }
+
+  // ---------- windows ----------
+
+  private fun overlayType(): Int =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+    else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+
+  private fun window(w: Int, h: Int, flags: Int) = WindowManager.LayoutParams(
+    w, h, overlayType(), WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or flags, PixelFormat.TRANSLUCENT
+  ).apply { gravity = Gravity.TOP or Gravity.START }
+
+  @SuppressLint("ClickableViewAccessibility")
+  private fun buildWindows() {
+    val image = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+    val pat = ImageView(this).apply { visibility = View.GONE }
+    val up = CapriCloseUp(this)
+    val frame = FrameLayout(this).apply {
+      addView(image, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
+      addView(pat, FrameLayout.LayoutParams(size / 2, size / 2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+      addView(up, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+    }
+    // Up in the air, not on the bottom edge
+    posX = (screenW - size - dp(12f)).toFloat()
+    posY = screenH * 0.3f
+    spriteParams = window(size, size + 2 * bob, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
+    spriteParams.x = posX.toInt()
+    spriteParams.y = posY.toInt()
+    frame.setOnTouchListener(touch)
+    wm.addView(frame, spriteParams)
+
+    val text = CapriBubble(this).apply { visibility = View.GONE }
+    bubbleParams = window(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+    // Android lets touches through a window on top of other apps only if it's slightly see-through
+    bubbleParams.alpha = 0.8f
+    wm.addView(text, bubbleParams)
+
+    val closeSize = dp(64f)
+    val close = TextView(this).apply {
+      setText("✕")
+      gravity = Gravity.CENTER
+      setTextColor(Color.parseColor("#FF5F57"))
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
+      background = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(Color.parseColor("#E6110A0B"))
+        setStroke(dp(2f), Color.parseColor("#FF5F57"))
+      }
+      visibility = View.GONE
+    }
+    closeParams = window(closeSize, closeSize, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+    closeParams.x = screenW / 2 - closeSize / 2
+    closeParams.y = screenH - closeSize - dp(96f)
+    wm.addView(close, closeParams)
+
+    root = frame
+    sprite = image
+    hand = pat
+    closeUp = up
+    bubble = text
+    closeTarget = close
+    setMood("standing")
+    applyTouch()
+  }
+
+  fun applyTouch() {
+    main.post {
+      val frame = root ?: return@post
+      val through = isTouchThrough(this)
+      spriteParams.flags = if (through) spriteParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+      else spriteParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+      spriteParams.alpha = if (through) 0.8f else 1f
+      update(frame, spriteParams)
+    }
+  }
+
+  private fun update(view: View, params: WindowManager.LayoutParams) {
+    try {
+      wm.updateViewLayout(view, params)
+    } catch (_: Exception) {
+    }
+  }
+
+  private fun drawable(name: String): Drawable? {
+    drawables[name]?.let { return it }
+    val path = if (name == "pat") "capri/pat.gif" else "capri/$name.webp"
+    val d: Drawable? = try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        ImageDecoder.decodeDrawable(ImageDecoder.createSource(assets, path))
+      } else {
+        assets.open(path).use { BitmapDrawable(resources, BitmapFactory.decodeStream(it)) }
+      }
+    } catch (_: Exception) {
+      null
+    }
+    if (d != null) drawables[name] = d
+    return d
+  }
+
+  private fun play(view: ImageView, d: Drawable) {
+    (view.drawable as? AnimatedImageDrawable)?.stop()
+    view.setImageDrawable(d)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) (d as? AnimatedImageDrawable)?.apply {
+      repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+      start()
+    }
+  }
+
+  private fun setMood(next: String) {
+    if (next == mood) return
+    val d = drawable(next) ?: return
+    mood = next
+    val image = sprite ?: return
+    play(image, d)
+    // The front sitting art is a wide picture: shown bigger so she isn't tiny
+    val grow = if (next == "idle_front") 1.45f else 1f
+    image.scaleY = grow
+    image.scaleX = grow * if (goingRight && next == "walking") -1f else 1f
+  }
+
+  /** The window is her square, or the frame of the close-up standing where she stands */
+  private fun placeWindow() {
+    val frame = root ?: return
+    val w = if (look == Look.EYE || look == Look.SCARED) (size * 1.6f).toInt().coerceAtMost(screenW) else size
+    val h = when (look) {
+      Look.BODY -> size + 2 * bob
+      // The portrait frame's own shape (1122 x 1402) and the wide one's (16 : 9)
+      Look.FACE -> (w * 1402f / 1122f).toInt()
+      else -> (w * 9f / 16f).toInt()
+    }
+    spriteParams.width = w
+    spriteParams.height = h
+    spriteParams.x = (posX.toInt() + size / 2 - w / 2).coerceIn(0, (screenW - w).coerceAtLeast(0))
+    spriteParams.y = (posY.toInt() + size / 2 + bob - h / 2).coerceIn(0, (screenH - h).coerceAtLeast(0))
+    update(frame, spriteParams)
+    placeBubble()
+  }
+
+  private fun moveTo(x: Float, y: Float) {
+    posX = x.coerceIn(0f, (screenW - size).toFloat())
+    posY = y.coerceIn(0f, (screenH - size - 2 * bob).toFloat())
+    placeWindow()
+  }
+
+  private fun placeBubble() {
+    val text = bubble ?: return
+    if (text.visibility != View.VISIBLE) return
+    text.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+    val w = text.measuredWidth
+    val h = text.measuredHeight
+    val above = spriteParams.y - h
+    val under = above < dp(24f)
+    text.tail(under)
+    val x = (spriteParams.x + spriteParams.width / 2 - w / 2).coerceIn(0, (screenW - w).coerceAtLeast(0))
+    val y = if (under) spriteParams.y + spriteParams.height else above
+    if (x == bubbleParams.x && y == bubbleParams.y) return
+    bubbleParams.x = x
+    bubbleParams.y = y
+    update(text, bubbleParams)
+  }
+
+  // ---------- what she's doing right now ----------
+
+  private fun wanted(): Look = when {
+    !wantVisible || dragging || petting -> Look.BODY
+    scared -> Look.SCARED
+    CapriEars.listening -> Look.EYE
+    CapriVoice.speaking -> Look.FACE
+    told == "talk" -> Look.FACE
+    // Between two sentences of the same reply her face stays up
+    CapriVoice.busy -> if (look == Look.FACE) Look.FACE else Look.EYE
+    told == "think" -> Look.EYE
+    else -> Look.BODY
+  }
+
+  private val active get() = scared || CapriEars.listening || CapriVoice.busy || told != "rest"
+
+  /** Brings the look, the box and the ticking in line with what's going on */
+  fun refresh() {
+    if (root == null) return
+    val next = wanted()
+    if (next != look) switchLook(next)
+    showBubble()
+    main.removeCallbacks(tick)
+    if (wantVisible) main.post(tick)
+  }
+
+  private fun switchLook(next: Look) {
+    val up = closeUp ?: return
+    val image = sprite ?: return
+    look = next
+    hand?.visibility = View.GONE
+    if (next == Look.BODY) setMood("standing")
+    placeWindow()
+    if (!wantVisible) {
+      up.clear()
+      image.visibility = View.VISIBLE
+      return
+    }
+    image.visibility = View.INVISIBLE
+    val picture = if (next == Look.BODY) bodyPicture() else up.still(next, spriteParams.width, spriteParams.height)
+    up.switchTo(next, picture) {
+      if (next == Look.BODY) image.visibility = View.VISIBLE
+    }
+  }
+
+  /** Her body as one picture (the clip's first frame), for the glitch to cut when she comes back */
+  private fun bodyPicture(): Bitmap {
+    val out = Bitmap.createBitmap(size, size + 2 * bob, Bitmap.Config.ARGB_8888)
+    try {
+      assets.open("capri/standing.webp").use { stream ->
+        BitmapFactory.decodeStream(stream)?.let { Canvas(out).drawBitmap(it, null, Rect(0, bob, size, size + bob), null) }
+      }
+    } catch (_: Exception) {
+    }
+    return out
+  }
+
+  private fun dots() = ".".repeat(((SystemClock.uptimeMillis() / 350) % 3).toInt() + 1)
+
+  private fun showBubble() {
+    val text = bubble ?: return
+    var you: String? = null
+    var tag: String? = null
+    var body: String? = null
+    when {
+      !wantVisible || dragging -> {}
+      CapriEars.listening -> {
+        tag = "RECORDING // LISTENING..."
+        body = "> you: ${CapriEars.partial}"
+      }
+      CapriVoice.speaking -> {
+        you = CapriVoice.prompt
+        body = CapriVoice.shown()
+      }
+      toldText != null && told != "rest" -> body = toldText
+      CapriVoice.busy || told == "think" -> {
+        you = CapriVoice.prompt
+        tag = "PROCESSING..."
+        body = "thinking" + dots()
+      }
+    }
+    val show = body != null
+    var changed = false
+    if (show) changed = text.set(you, tag, body ?: "")
+    if (show != (text.visibility == View.VISIBLE)) {
+      text.visibility = if (show) View.VISIBLE else View.GONE
+      changed = true
+    }
+    if (show) {
+      if (changed) placeBubble()
+      text.invalidate()
+    }
+  }
+
+  /** The app's side of it, when no voice file is playing. maxMs: she goes back to normal by then */
+  fun setVoiceState(state: String, text: String?, maxMs: Int) {
+    main.post {
+      main.removeCallbacks(calmDown)
+      told = state
+      toldText = if (state == "rest") null else text?.takeIf { it.isNotBlank() }
+      if (state != "rest") main.postDelayed(calmDown, maxMs.toLong())
+      if (toldText != null) lastLineAt = System.currentTimeMillis()
+      refresh()
+    }
+  }
+
+  private val calmDown = Runnable {
+    told = "rest"
+    toldText = null
+    refresh()
+  }
+
+  // ---------- the animation tick: walking, floating, mouth, typing ----------
+
+  private val tick: Runnable = object : Runnable {
+    override fun run() {
+      if (root == null || !wantVisible) return
+      val now = SystemClock.uptimeMillis()
+      val passed = (now - lastTick).coerceIn(0L, 100L)
+      lastTick = now
+      if (wanted() != look) switchLook(wanted())
+      if (active) {
+        showBubble()
+        // The phone's own voice has no file to measure: her mouth just cycles
+        closeUp?.mouth(if (CapriVoice.speaking) CapriVoice.mouth() else if (told == "talk" && toldText == null) ((now / 130) % 3).toInt() else 0)
+      } else {
+        walk(passed)
+        float(now)
+      }
+      main.postDelayed(this, if (active || behaviour == Behaviour.WALKING) 33L else 66L)
+    }
+  }
+
+  private fun float(now: Long) {
+    val image = sprite ?: return
+    val period = when (mood) {
+      "standing" -> 3.0
+      "idle", "idle_front" -> 3.5
+      "happy" -> 2.2
+      else -> 0.0
+    }
+    image.translationY = if (period > 0 && !dragging) (sin(now / 1000.0 / period * 2 * PI) * bob).toFloat() else 0f
+  }
+
+  private fun walk(passed: Long) {
+    if (behaviour != Behaviour.WALKING || dragging || petting || SystemClock.uptimeMillis() < restUntil) return
+    setMood("walking")
+    // 2.2 px every 40 ms on the desktop, along the height she's at
+    var x = posX + (if (goingRight) 1 else -1) * dp(55f) * passed / 1000f
+    if (x >= screenW - size - dp(8f) && goingRight) turn(false)
+    else if (x <= dp(8f) && !goingRight) turn(true)
+    x = x.coerceIn(0f, (screenW - size).toFloat())
+    moveTo(x, posY)
+  }
+
+  private fun turn(right: Boolean) {
+    goingRight = right
+    // The sprites look left: mirrored when she goes right
+    sprite?.let { it.scaleX = if (right) -abs(it.scaleX) else abs(it.scaleX) }
+  }
+
+  /** RoamingManager's cycle: what comes next and for how long */
+  private val think: Runnable = object : Runnable {
+    override fun run() {
+      if (root == null) return
+      var wait = 4000L
+      if (wantVisible && !active && !dragging && !petting && SystemClock.uptimeMillis() >= restUntil) {
+        val choices = when (behaviour) {
+          Behaviour.WALKING -> listOf(Behaviour.STILL, Behaviour.STILL, Behaviour.SITTING)
+          Behaviour.STILL -> listOf(Behaviour.WALKING, Behaviour.WALKING, Behaviour.SITTING)
+          Behaviour.SITTING -> listOf(Behaviour.WALKING)
+        }
+        wait = become(choices.random())
+      }
+      main.postDelayed(this, wait)
+    }
+  }
+
+  private fun become(next: Behaviour): Long {
+    behaviour = next
+    // Left alone for a long while: a nap
+    if (next == Behaviour.STILL && SystemClock.uptimeMillis() - lastTouched > 5 * 60_000L && Random.nextInt(4) == 0) {
+      setMood("sleep")
+      lastTouched = SystemClock.uptimeMillis()
+      return 25_000L
+    }
+    return when (next) {
+      Behaviour.WALKING -> {
+        if (Random.nextBoolean()) goingRight = !goingRight
+        setMood("walking")
+        turn(goingRight)
+        10_000L + Random.nextLong(8000)
+      }
+      Behaviour.STILL -> {
+        val happy = Random.nextInt(100) < if (audio.isMusicActive) 35 else 8
+        setMood(if (happy) "happy" else if (Random.nextInt(8) == 0) "curious" else "standing")
+        if (happy) main.postDelayed({ if (mood == "happy") setMood("standing") }, 3500)
+        9000L + Random.nextLong(7000)
+      }
+      Behaviour.SITTING -> {
+        setMood(if (Random.nextBoolean()) "idle_front" else "idle")
+        if (System.currentTimeMillis() - lastLineAt > 60_000L) say(CapriReactions.sit(name))
+        30_000L
+      }
+    }
+  }
+
+  private fun applyVisibility() {
+    root?.visibility = if (wantVisible) View.VISIBLE else View.GONE
+    if (!wantVisible) {
+      bubble?.visibility = View.GONE
+      main.removeCallbacks(tick)
+    }
+    refresh()
+  }
+
+  fun setVisible(visible: Boolean) {
+    main.post {
+      if (wantVisible == visible) return@post
+      wantVisible = visible
+      applyVisibility()
+      // Out of the app: she says hi now and then
+      if (visible && Random.nextInt(3) == 0) main.postDelayed({ say(CapriReactions.hello(name)) }, 900)
+    }
+  }
+
+  fun configure(lang: String, name: String, voice: Boolean, lines: String) {
+    CapriReactions.setLines(lines)
+    main.post {
+      this.name = name
+      this.voice = voice
+    }
+  }
+
+  // ---------- drag, petting ----------
+
+  private val pet = Runnable {
+    petting = true
+    behaviour = Behaviour.STILL
+    setMood("standing")
+    drawable("pat")?.let { d ->
+      hand?.let {
+        play(it, d)
+        it.visibility = View.VISIBLE
+      }
+    }
+    say(CapriReactions.pet())
+    main.postDelayed(scare, SCARE_AFTER_MS)
+  }
+
+  private val scare = Runnable {
+    petting = false
+    scared = true
+    hand?.visibility = View.GONE
+    // Cuts off what she was saying while petted
+    CapriVoice.stop()
+    say(CapriReactions.scared(name))
+    refresh()
+    main.postDelayed({
+      scared = false
+      restUntil = SystemClock.uptimeMillis() + 4000
+      refresh()
+    }, 4500)
+  }
+
+  private fun letGo() {
+    main.removeCallbacks(pet)
+    main.removeCallbacks(scare)
+    petting = false
+    hand?.visibility = View.GONE
+  }
+
+  // Lazy: ViewConfiguration needs the service's context, which exists only once it's created
+  private val touch by lazy {
+    object : View.OnTouchListener {
+      private var downX = 0f
+      private var downY = 0f
+      private var startX = 0f
+      private var startY = 0f
+      private val slop = ViewConfiguration.get(this@CapriOverlayService).scaledTouchSlop * 2
+
+      @SuppressLint("ClickableViewAccessibility")
+      override fun onTouch(v: View, e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+          MotionEvent.ACTION_DOWN -> {
+            downX = e.rawX
+            downY = e.rawY
+            startX = posX
+            startY = posY
+            dragging = false
+            lastTouched = SystemClock.uptimeMillis()
+            restUntil = lastTouched + 10_000
+            if (!active) main.postDelayed(pet, PET_AFTER_MS)
+          }
+          MotionEvent.ACTION_MOVE -> {
+            val dx = e.rawX - downX
+            val dy = e.rawY - downY
+            if (!dragging && (abs(dx) > slop || abs(dy) > slop)) {
+              letGo()
+              dragging = true
+              behaviour = Behaviour.STILL
+              refresh()
+              setMood("curious")
+              sprite?.translationY = 0f
+              showClose(true)
+            }
+            if (dragging) {
+              moveTo(startX + dx, startY + dy)
+              updateCloseHover()
+            }
+          }
+          MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+            letGo()
+            // Put somewhere: she stays there a while
+            restUntil = SystemClock.uptimeMillis() + 10_000
+            if (behaviour == Behaviour.WALKING) {
+              behaviour = Behaviour.STILL
+              setMood("standing")
+            }
+            if (dragging) {
+              dragging = false
+              val close = overClose
+              showClose(false)
+              if (close) {
+                // Dropped on the ✕: she's gone until the app is opened and left again
+                stopSelf()
+                return true
+              }
+              setMood("standing")
+              refresh()
+            }
+          }
+        }
+        return true
+      }
+    }
+  }
+
+  private fun showClose(show: Boolean) {
+    val close = closeTarget ?: return
+    overClose = false
+    close.scaleX = 1f
+    close.scaleY = 1f
+    close.visibility = if (show) View.VISIBLE else View.GONE
+  }
+
+  /** Near the ✕ it grows and fills: let go there and she closes */
+  private fun updateCloseHover() {
+    val close = closeTarget ?: return
+    val cx = posX + size / 2f
+    val cy = posY + size / 2f
+    val tx = closeParams.x + closeParams.width / 2f
+    val ty = closeParams.y + closeParams.height / 2f
+    val near = Math.hypot((cx - tx).toDouble(), (cy - ty).toDouble()) < dp(100f)
+    if (near == overClose) return
+    overClose = near
+    close.animate().scaleX(if (near) 1.3f else 1f).scaleY(if (near) 1.3f else 1f).setDuration(120).start()
+    (close.background as? GradientDrawable)?.setColor(Color.parseColor(if (near) "#FF5F57" else "#E6110A0B"))
+    close.setTextColor(Color.parseColor(if (near) "#140808" else "#FF5F57"))
+  }
+
+  // ---------- her own remarks ----------
+
+  fun say(line: String) {
+    if (line.isBlank()) return
+    main.post {
+      if (!wantVisible || root == null || CapriVoice.busy || CapriEars.listening) return@post
+      lastLineAt = System.currentTimeMillis()
+      val ms = (2500L + line.length * 60L).coerceAtMost(9000L)
+      // With her voice on, the app makes the audio; the voice player then drives her face and the box
+      val spoken = voice && CapriAppsModule.emitOverlayLine(line)
+      if (!spoken) setVoiceState("talk", line, ms.toInt())
+    }
+  }
+
+  // ---------- which app is in front ----------
+
+  private val poll: Runnable = object : Runnable {
+    override fun run() {
+      if (root == null) return
+      try {
+        checkFrontApp()
+      } catch (_: Exception) {
+      }
+      main.postDelayed(this, POLL_MS)
+    }
+  }
+
+  private fun checkFrontApp() {
+    if (!CapriAppsModule.hasUsageAccess(this)) return
+    val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+    val now = System.currentTimeMillis()
+    val events = usm.queryEvents(now - 15_000, now)
+    val ev = UsageEvents.Event()
+    var latest: String? = null
+    while (events.hasNextEvent()) {
+      events.getNextEvent(ev)
+      @Suppress("DEPRECATION")
+      if (ev.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) latest = ev.packageName
+    }
+    val pkg = latest
+    if (pkg != null && pkg != frontPkg) {
+      frontPkg = pkg
+      frontSince = now
+      nextNagAt = now + NAG_EVERY_MS
+      if (pkg != packageName) onAppOpened(pkg, now)
+    }
+    // A long time on the same scroll, video or game app
+    if (wantVisible && frontPkg.isNotEmpty() && frontPkg != packageName && now >= nextNagAt) {
+      val app = CapriReactions.classify(packageManager, frontPkg)
+      nextNagAt = now + NAG_EVERY_MS
+      if (app != null && app.kind != CapriReactions.Kind.CHAT && app.kind != CapriReactions.Kind.MUSIC && app.kind != CapriReactions.Kind.OTHER) {
+        say(CapriReactions.longTime(app, ((now - frontSince) / 60000L).toInt(), name))
+      }
+    }
+    // Quiet for a long while: something small, rarely
+    if (wantVisible && now - lastLineAt > 8 * 60_000L && now - lastIdleLineAt > 8 * 60_000L && Random.nextInt(4) == 0) {
+      lastIdleLineAt = now
+      say(CapriReactions.idle())
+    }
+  }
+
+  private fun onAppOpened(pkg: String, now: Long) {
+    if (!wantVisible) return
+    val app = CapriReactions.classify(packageManager, pkg) ?: return
+    // Not every time: once per app every 10 minutes, and never two lines back to back
+    if (now - (lastLineFor[pkg] ?: 0L) < 10 * 60_000L || now - lastLineAt < 45_000L) return
+    lastLineFor[pkg] = now
+    main.postDelayed({ say(CapriReactions.onOpen(app, name)) }, 1200)
+  }
+}
