@@ -1,4 +1,5 @@
 package app.capriai.capri;
+import android.webkit.JavascriptInterface;
 
 import android.Manifest;
 import android.app.Activity;
@@ -470,7 +471,7 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> BubbleService.waiting(on));
         }
 
-        @JavascriptInterface
+        @android.webkit.JavascriptInterface
         public void said(String text) {
             if (!ours || text == null || visible) {
                 return;
