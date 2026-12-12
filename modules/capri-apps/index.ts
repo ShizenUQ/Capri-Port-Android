@@ -47,6 +47,10 @@ interface CapriAppsNative {
   stopEars(): void
   overlayState(state: string, text: string | null, maxMs: number): void
   sleep(ms: number): Promise<void>
+  isWalk(): boolean
+  setWalk(on: boolean): void
+  getOverlaySize(): number
+  setOverlaySize(scale: number): void
   requestCapture(title: string, text: string, pause: string, stop: string): Promise<boolean>
   stopEyes(): void
   eyesRunning(): boolean
@@ -146,6 +150,9 @@ export interface OverlayLines {
   scared: string[]
   relief: string[]
   drop: string[]
+  walkStop: string
+  walkGo: string
+  pout: string
   touchOn: string
   touchOff: string
   earsText: string
@@ -227,3 +234,11 @@ export function onEyesState(cb: (e: { running: boolean; paused: boolean }) => vo
   const sub = safe(() => native?.addListener?.('onEyesState', (e) => cb(e)), undefined)
   return () => sub?.remove()
 }
+
+// ---------- the floating Capri: walking and size ----------
+/** Whether she walks around by herself now and then */
+export const isWalk = (): boolean => safe(() => native?.isWalk() ?? true, true)
+export const setWalk = (on: boolean): void => safe(() => native?.setWalk(on), undefined)
+/** Her size on the screen: 1 is the normal one */
+export const getOverlaySize = (): number => safe(() => native?.getOverlaySize() ?? 1, 1)
+export const setOverlaySize = (scale: number): void => safe(() => native?.setOverlaySize(scale), undefined)

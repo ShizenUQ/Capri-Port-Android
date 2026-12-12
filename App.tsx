@@ -7,7 +7,7 @@ import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { useFonts } from 'expo-font'
 import { Rajdhani_500Medium, Rajdhani_600SemiBold, Rajdhani_700Bold } from '@expo-google-fonts/rajdhani'
 import { ShareTechMono_400Regular } from '@expo-google-fonts/share-tech-mono'
-import { chatLog } from './src/store/chatLog'
+import { chatLog, loadChat } from './src/store/chatLog'
 import { reactTo } from './src/brain/react'
 import { loadMemory } from './src/brain/memory'
 import { loadPool, refreshPool } from './src/brain/linePool'
@@ -39,6 +39,7 @@ function Root(): React.JSX.Element {
     void loadVoice().finally(() => setVoiceReady(true))
     void loadMemory()
     void loadPool()
+    void loadChat()
   }, [])
 
   const ready = loaded && voiceReady

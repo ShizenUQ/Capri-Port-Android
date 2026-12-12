@@ -55,6 +55,9 @@ class CapriOverlayService : Service() {
     private const val NOTIFICATION_ID = 4711
     private const val ACTION_STOP = "dev.capri.apps.overlay.STOP"
     private const val ACTION_TOUCH = "dev.capri.apps.overlay.TOUCH"
+    private const val ACTION_WALK = "dev.capri.apps.overlay.WALK"
+    private const val WALK = "walk"
+    private const val SCALE = "scale"
     private const val PREFS = "capri_overlay"
     private const val THROUGH = "through"
     private const val POLL_MS = 3000L
@@ -76,6 +79,20 @@ class CapriOverlayService : Service() {
       context.stopService(Intent(context, CapriOverlayService::class.java))
     }
 
+    fun isWalk(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(WALK, true)
+
+    fun setWalk(context: Context, on: Boolean) {
+      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(WALK, on).apply()
+      instance?.applyWalk()
+    }
+
+    fun getScale(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getFloat(SCALE, 1f)
+
+    fun setScale(context: Context, scale: Float) {
+      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putFloat(SCALE, scale.coerceIn(0.5f, 1.6f)).apply()
+      instance?.rebuild()
+    }
+
     fun isTouchThrough(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(THROUGH, false)
 
     fun setTouchThrough(context: Context, on: Boolean) {
@@ -91,6 +108,11 @@ class CapriOverlayService : Service() {
   private var root: FrameLayout? = null
   private var sprite: ImageView? = null
   private var hand: ImageView? = null
+  private var heart: TextView? = null
+  private var spark: TextView? = null
+  private var petStart = 0L
+  private var petFx = false
+  private var petVoiceSeen = false
   private var closeUp: CapriCloseUp? = null
   private var bubble: CapriBubble? = null
   /** The ✕ at the bottom while she's dragged: dropped on it, she closes */
@@ -134,9 +156,15 @@ class CapriOverlayService : Service() {
 
   private val audio by lazy { getSystemService(Context.AUDIO_SERVICE) as AudioManager }
   private fun dp(v: Float): Int = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics).toInt()
-  private val size by lazy { dp(150f) }
+  private var size = 0
   /** Room above and below her for floating */
-  private val bob by lazy { dp(7f) }
+  private var bob = 0
+
+  private fun applyScale() {
+    val scale = getScale(this)
+    size = dp(150f * scale)
+    bob = dp(7f * scale)
+  }
   private val screenW get() = resources.displayMetrics.widthPixels
   private val screenH get() = resources.displayMetrics.heightPixels
 
@@ -146,12 +174,18 @@ class CapriOverlayService : Service() {
     super.onCreate()
     instance = this
     wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    applyScale()
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     if (intent?.action == ACTION_STOP) {
       stopSelf()
       return START_NOT_STICKY
+    }
+    if (intent?.action == ACTION_WALK) {
+      setWalk(this, !isWalk(this))
+      goForeground()
+      return START_STICKY
     }
     if (intent?.action == ACTION_TOUCH) {
       setTouchThrough(this, !isTouchThrough(this))
@@ -182,6 +216,12 @@ class CapriOverlayService : Service() {
     instance = null
     CapriVoice.onChange = null
     main.removeCallbacksAndMessages(null)
+    removeWindows()
+    super.onDestroy()
+  }
+
+  private fun removeWindows() {
+    stopPetFx()
     closeUp?.release()
     for (view in listOf(root, bubble, closeTarget)) {
       try {
@@ -193,7 +233,34 @@ class CapriOverlayService : Service() {
     bubble = null
     closeTarget = null
     closeUp = null
-    super.onDestroy()
+  }
+
+  /** A new size: the windows are made again, where she was */
+  fun rebuild() {
+    main.post {
+      if (root == null) return@post
+      val x = posX / screenW
+      val y = posY / screenH
+      removeWindows()
+      applyScale()
+      look = Look.BODY
+      buildWindows()
+      posX = (x * screenW).coerceIn(0f, (screenW - size).toFloat())
+      posY = (y * screenH).coerceIn(0f, (screenH - size - 2 * bob).toFloat())
+      applyVisibility()
+      moveTo(posX, posY)
+    }
+  }
+
+  /** Walking turned off: she stops where she is */
+  fun applyWalk() {
+    main.post {
+      try { goForeground() } catch (_: Exception) {}
+      if (!isWalk(this) && behaviour == Behaviour.WALKING) {
+        behaviour = Behaviour.STILL
+        setMood("standing")
+      }
+    }
   }
 
   // ---------- notification ----------
@@ -210,7 +277,7 @@ class CapriOverlayService : Service() {
       val intent = PendingIntent.getService(this, code, Intent(this, CapriOverlayService::class.java).setAction(name), PendingIntent.FLAG_IMMUTABLE)
       return Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, applicationInfo.icon), label, intent).build()
     }
-    val touchLabel = if (isTouchThrough(this)) CapriReactions.text("touchOn", "Let me touch her") else CapriReactions.text("touchOff", "Touch through her")
+    val touchLabel = if (isTouchThrough(this)) CapriReactions.text("touchOn", "Unlock her") else CapriReactions.text("touchOff", "Lock her")
     val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(this)
     val notification = builder
       .setSmallIcon(applicationInfo.icon)
@@ -220,6 +287,7 @@ class CapriOverlayService : Service() {
       .setOngoing(true)
       .addAction(action(1, ACTION_STOP, CapriReactions.text("hide", "Hide")))
       .addAction(action(2, ACTION_TOUCH, touchLabel))
+      .addAction(action(3, ACTION_WALK, if (isWalk(this)) CapriReactions.text("walkStop", "Stop walking") else CapriReactions.text("walkGo", "Let her walk")))
       .build()
     if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
     else startForeground(NOTIFICATION_ID, notification)
@@ -246,6 +314,17 @@ class CapriOverlayService : Service() {
       // The hand goes on top of her frame
       addView(pat, FrameLayout.LayoutParams(size / 2, size / 2, Gravity.TOP or Gravity.END))
     }
+    // The desktop's petting marks: a pink ♥ on the left and a cyan ✦ on the right
+    val h = TextView(this).apply {
+      text = "♥"; setTextColor(0xFFF472B6.toInt()); textSize = 16f * getScale(this@CapriOverlayService); visibility = View.GONE
+    }
+    val sp = TextView(this).apply {
+      text = "✦"; setTextColor(0xFF22D3EE.toInt()); textSize = 14f * getScale(this@CapriOverlayService); visibility = View.GONE
+    }
+    frame.addView(h, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { leftMargin = dp(24f); topMargin = dp(8f) })
+    frame.addView(sp, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { rightMargin = dp(24f); topMargin = dp(16f) })
+    heart = h
+    spark = sp
     // Up in the air, not on the bottom edge
     posX = (screenW - size - dp(12f)).toFloat()
     posY = screenH * 0.3f
@@ -542,10 +621,11 @@ class CapriOverlayService : Service() {
       if (root == null) return
       var wait = 4000L
       if (wantVisible && !active && !dragging && !petting && SystemClock.uptimeMillis() >= restUntil) {
+        val walks = isWalk(this@CapriOverlayService)
         val choices = when (behaviour) {
           Behaviour.WALKING -> listOf(Behaviour.STILL, Behaviour.STILL, Behaviour.SITTING)
-          Behaviour.STILL -> listOf(Behaviour.WALKING, Behaviour.WALKING, Behaviour.SITTING)
-          Behaviour.SITTING -> listOf(Behaviour.WALKING)
+          Behaviour.STILL -> if (walks) listOf(Behaviour.WALKING, Behaviour.WALKING, Behaviour.SITTING) else listOf(Behaviour.SITTING, Behaviour.STILL)
+          Behaviour.SITTING -> if (walks) listOf(Behaviour.WALKING) else listOf(Behaviour.STILL)
         }
         wait = become(choices.random())
       }
@@ -630,11 +710,82 @@ class CapriOverlayService : Service() {
       }
     }
     refresh()
+    petStart = SystemClock.uptimeMillis()
+    startPetFx()
     say(CapriReactions.pet())
     main.postDelayed(scare, SCARE_AFTER_MS)
   }
 
-  private val scare = Runnable {
+  /** Chirp, ♥ and ✦, and the squish: as on the desktop */
+  private fun startPetFx() {
+    petFx = true
+    closeUp?.chirp()
+    heart?.apply {
+      visibility = View.VISIBLE
+      animate().cancel()
+      alpha = 1f
+      fun pulse() { if (petFx) animate().alpha(if (alpha > 0.6f) 0.4f else 1f).setDuration(500).withEndAction { pulse() }.start() }
+      pulse()
+    }
+    spark?.apply {
+      visibility = View.VISIBLE
+      animate().cancel()
+      scaleX = 1f; scaleY = 1f; alpha = 1f
+      fun ping() { if (petFx) { scaleX = 1f; scaleY = 1f; alpha = 0.9f; animate().scaleX(1.8f).scaleY(1.8f).alpha(0f).setDuration(1000).withEndAction { ping() }.start() } }
+      ping()
+    }
+    // The squish, 0.38 s a loop, pivot at her feet
+    root?.let { frame ->
+      val body = closeUp ?: return@let
+      body.pivotX = body.width / 2f
+      body.pivotY = body.height.toFloat()
+      val squish = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+        duration = 380
+        repeatCount = android.animation.ValueAnimator.INFINITE
+        addUpdateListener { a ->
+          val t = a.animatedFraction
+          // 0, 25%: down and squashed tilting left, 50%: almost still, 75%: down tilting right, 100%: none
+          val (dy, sx, sy, rot) = when {
+            t < 0.25f -> { val k = t / 0.25f; floatArrayOf(8f * k, 1f + 0.06f * k, 1f - 0.08f * k, -2.5f * k) }
+            t < 0.5f -> { val k = (t - 0.25f) / 0.25f; floatArrayOf(8f - 7f * k, 1.06f - 0.08f * k, 0.92f + 0.10f * k, -2.5f * (1f - k)) }
+            t < 0.75f -> { val k = (t - 0.5f) / 0.25f; floatArrayOf(1f + 7f * k, 0.98f + 0.07f * k, 1.02f - 0.09f * k, 2.5f * k) }
+            else -> { val k = (t - 0.75f) / 0.25f; floatArrayOf(8f * (1f - k), 1.05f - 0.05f * k, 0.93f + 0.07f * k, 2.5f * (1f - k)) }
+          }
+          body.translationY = dp(dy).toFloat()
+          body.scaleX = sx; body.scaleY = sy; body.rotation = rot
+        }
+      }
+      squishAnim = squish
+      squish.start()
+    }
+  }
+
+  private var squishAnim: android.animation.ValueAnimator? = null
+
+  private fun stopPetFx() {
+    petFx = false
+    squishAnim?.cancel()
+    squishAnim = null
+    closeUp?.let { it.translationY = 0f; it.scaleX = 1f; it.scaleY = 1f; it.rotation = 0f }
+    heart?.apply { animate().cancel(); visibility = View.GONE }
+    spark?.apply { animate().cancel(); visibility = View.GONE }
+  }
+
+  private val scare = Runnable { scareStep() }
+
+  private fun scareStep() {
+    // Her first words come first: the scare waits until she has finished them (or a hard limit)
+    if (petting) {
+      val waited = SystemClock.uptimeMillis() - petStart
+      if (CapriVoice.busy) petVoiceSeen = true
+      val unfinished = told != "rest" || CapriVoice.busy || (voice && !petVoiceSeen && waited < 4500L)
+      if (unfinished && waited < 7000L) {
+        main.postDelayed(scare, 250L)
+        return
+      }
+    }
+    petVoiceSeen = false
+    stopPetFx()
     petting = false
     scared = true
     hand?.visibility = View.GONE
@@ -642,18 +793,28 @@ class CapriOverlayService : Service() {
     CapriVoice.stop()
     say(CapriReactions.scared(name))
     refresh()
-    main.postDelayed({
-      scared = false
-      restUntil = SystemClock.uptimeMillis() + 4000
-      refresh()
-      // "Phew... never grab me like that again"
-      say(CapriReactions.relief(name))
+    val scareAt = SystemClock.uptimeMillis()
+    main.postDelayed(object : Runnable {
+      override fun run() {
+        // The relief line waits too, so the scared line isn't cut off
+        if ((CapriVoice.busy || told != "rest") && SystemClock.uptimeMillis() - scareAt < 9000L) {
+          main.postDelayed(this, 250L)
+          return
+        }
+        scared = false
+        restUntil = SystemClock.uptimeMillis() + 4000
+        refresh()
+        // "Phew... never grab me like that again"
+        say(CapriReactions.relief(name))
+      }
     }, 4500)
   }
 
   private fun letGo() {
     main.removeCallbacks(pet)
     main.removeCallbacks(scare)
+    petVoiceSeen = false
+    stopPetFx()
     petting = false
     hand?.visibility = View.GONE
   }
@@ -699,7 +860,13 @@ class CapriOverlayService : Service() {
             }
           }
           MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+            // Let go before the scare: the desktop's text-only pout
+            val pouts = petting && !scared && !dragging
             letGo()
+            if (pouts) {
+              CapriVoice.stop()
+              setVoiceState("talk", CapriReactions.text("pout", "Don't mess up my cyberware, choomba!"), 2500)
+            }
             // Put somewhere: she stays there a while
             restUntil = SystemClock.uptimeMillis() + 10_000
             if (behaviour == Behaviour.WALKING) {

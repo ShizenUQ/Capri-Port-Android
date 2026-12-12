@@ -4,7 +4,7 @@ import { VoicePanel } from './VoicePanel'
 import { DEFAULT_FISH_VOICE, getFishVoice } from '../voice/voice'
 import { Alert, AppState, BackHandler, Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { canDrawOverlays, hasUsageAccess, isTouchThrough, openOverlaySettings, openUsageSettings, overlaySupported, setTouchThrough, stopEars, stopOverlay } from '../../modules/capri-apps'
+import { canDrawOverlays, getOverlaySize, hasUsageAccess, isTouchThrough, isWalk, setOverlaySize, setWalk, openOverlaySettings, openUsageSettings, overlaySupported, setTouchThrough, stopEars, stopOverlay } from '../../modules/capri-apps'
 import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition'
 import { useSettings } from '../store/settings'
 import { LANG_NAMES, LANGS as LANG_LIST, useT, type Lang } from '../i18n'
@@ -38,6 +38,17 @@ export function SettingsScreen({ onClose, onReset }: { onClose: () => void; onRe
   const touch = (on: boolean): void => {
     setTouchThrough(on)
     setThrough(on)
+  }
+
+  const [walks, setWalks] = useState(isWalk())
+  const walk = (on: boolean): void => {
+    setWalk(on)
+    setWalks(on)
+  }
+  const [scale, setScale] = useState(getOverlaySize())
+  const resize = (v: number): void => {
+    setOverlaySize(v)
+    setScale(v)
   }
 
   const wakeOn = async (): Promise<void> => {
@@ -190,6 +201,24 @@ export function SettingsScreen({ onClose, onReset }: { onClose: () => void; onRe
                     <CpOption title={t('set_touchThrough')} active={through} onPress={() => touch(true)} />
                   </View>
                 </View>
+                <CpLabel style={{ marginTop: 6 }}>{t('set_walk')}</CpLabel>
+                <View style={styles.row}>
+                  <View style={{ flex: 1 }}>
+                    <CpOption title={t('set_walkOn')} active={walks} onPress={() => walk(true)} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <CpOption title={t('set_walkOff')} active={!walks} onPress={() => walk(false)} />
+                  </View>
+                </View>
+                <CpLabel style={{ marginTop: 6 }}>{t('set_size')}</CpLabel>
+                <View style={styles.row}>
+                  {([['XS', 0.7], ['S', 0.85], ['M', 1], ['L', 1.25], ['XL', 1.5]] as const).map(([label, v]) => (
+                    <View key={label} style={{ flex: 1 }}>
+                      <CpOption title={label} active={Math.abs(scale - v) < 0.01} onPress={() => resize(v)} />
+                    </View>
+                  ))}
+                </View>
+                <Text style={styles.note}>{t('set_sizeNote')}</Text>
                 <CpLabel style={{ marginTop: 6 }}>{t('set_wake')}</CpLabel>
                 <CpBody>{t('set_wakeSub')}</CpBody>
                 <View style={styles.row}>

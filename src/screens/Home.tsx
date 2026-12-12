@@ -13,7 +13,7 @@ import { LANG_LOCALES } from '../i18n'
 import { useSettings } from '../store/settings'
 import { useT, type Lang } from '../i18n'
 import { onPending, takePending } from '../store/pendingPrompt'
-import { chatLog, type LogLine } from '../store/chatLog'
+import { chatLog, loadHistory, saveHistory, type LogLine } from '../store/chatLog'
 import { cp, fonts } from '../theme'
 import { CpFrame, CpInput, CpLabel } from '../ui/Cp'
 import { Screen } from '../ui/Screen'
@@ -39,6 +39,12 @@ export function Home({ onSettings, onBrain }: { onSettings: () => void; onBrain:
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const history = useRef<ChatTurn[]>([])
+  // What she remembers of the conversation survives the app being closed
+  useEffect(() => {
+    void loadHistory().then((saved) => {
+      if (!history.current.length) history.current = saved.slice(-MAX_HISTORY)
+    })
+  }, [])
   const nextId = useRef(1)
   const logScroll = useRef<ScrollViewInstance>(null)
   const restMood = useRef<CapriMood>('standing')
@@ -116,6 +122,7 @@ export function Home({ onSettings, onBrain }: { onSettings: () => void; onBrain:
     try {
       const reply = await handleUserText(line, history.current, screen)
       history.current = [...history.current, { role: 'user' as const, content: line }, { role: 'assistant' as const, content: reply.say }].slice(-MAX_HISTORY)
+      saveHistory(history.current)
       void sayLine(reply.say, reply.mood === 'sleep' ? 'sleep' : reply.mood === 'happy' ? 'happy' : reply.mood === 'curious' ? 'curious' : 'standing', reply.lang, line)
     } finally {
       setBusy(false)

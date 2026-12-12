@@ -69,10 +69,13 @@ class CapriCloseUp(context: Context) : FrameLayout(context), TextureView.Surface
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
     ).build()
   private var switchSound = 0
+  private var chirpSound = 0
 
   init {
     try {
       context.assets.openFd("talk/avatar_change.wav").use { switchSound = sounds.load(it, 1) }
+      // Capri Desktop's petting chirp (playPetChirpSound): a short rising tone, 540 to 840 Hz
+      context.assets.openFd("talk/pet_chirp.wav").use { chirpSound = sounds.load(it, 1) }
     } catch (e: Exception) {
       Log.w(TAG, "no switch sound", e)
     }
@@ -132,6 +135,11 @@ class CapriCloseUp(context: Context) : FrameLayout(context), TextureView.Surface
   /** Her stuttering burst of switch sounds (playMultiGlitchSound) */
   private fun burst() {
     for (i in 0 until 5) main.postDelayed({ sounds.play(switchSound, 0.65f, 0.65f, 1, 0, 0.9f + Math.random().toFloat() * 0.25f) }, i * 180L)
+  }
+
+  /** The soft chirp when she's petted */
+  fun chirp() {
+    sounds.play(chirpSound, 1f, 1f, 1, 0, 1f)
   }
 
   /** One switch sound */

@@ -82,8 +82,17 @@ export async function setFishVoice(next: { apiKey: string; referenceId?: string;
 }
 
 /** What a voice engine shouldn't read out: emotion tags (except for Fish), markdown, emojis */
+const ACRONYMS = new Set(['CPU', 'GPU', 'USB', 'RAM', 'SSD', 'API', 'NPC', 'FPS', 'MMO', 'RPG', 'LOL', 'OMG', 'HUD', 'GPS', 'SMS', 'PIN', 'VPN', 'WIFI', 'MLBB', 'CODM', 'PUBG'])
+
+/** "KYAAA!!" is read letter by letter: as "Kyaaa" it's a shout; very long stretches of one letter are cut short */
+function calmShouts(text: string): string {
+  return text
+    .replace(/\p{Lu}{3,}/gu, (w) => (ACRONYMS.has(w) ? w : w[0] + w.slice(1).toLowerCase()))
+    .replace(/(\p{L})\1{4,}/giu, '$1$1$1$1')
+}
+
 function speakable(text: string, keepTags: boolean): string {
-  let t = text
+  let t = calmShouts(text)
   if (!keepTags) t = t.replace(/\[[a-zA-Z0-9_\s-]+\]/g, ' ')
   return t
     .replace(/[*#_~>|`]/g, '')

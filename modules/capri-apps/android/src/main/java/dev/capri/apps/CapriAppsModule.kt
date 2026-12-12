@@ -170,6 +170,10 @@ class CapriAppsModule : Module() {
 
     Function("isTouchThrough") { CapriOverlayService.isTouchThrough(context) }
     Function("setTouchThrough") { on: Boolean -> CapriOverlayService.setTouchThrough(context, on) }
+    Function("isWalk") { CapriOverlayService.isWalk(context) }
+    Function("setWalk") { on: Boolean -> CapriOverlayService.setWalk(context, on) }
+    Function("getOverlaySize") { CapriOverlayService.getScale(context).toDouble() }
+    Function("setOverlaySize") { scale: Double -> CapriOverlayService.setScale(context, scale.toFloat()) }
     Function("startEars") { locale: String -> CapriEars.start(context, locale) }
     Function("stopEars") { CapriEars.stop(context) }
 
