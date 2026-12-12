@@ -9,6 +9,8 @@
   <!-- "Hey Capri": off unless the user turns it on -->
   <uses-permission android:name="android.permission.RECORD_AUDIO" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+  <!-- Her eyes: a screen capture the user approves, shown in the notification and by Android itself -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
   <!-- Which app is in front (only its name, never the screen), granted by the user in settings -->
   <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
 
@@ -21,6 +23,10 @@
         android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
         android:value="Animated companion character that stays on screen over other apps and reacts to the app in use" />
     </service>
+    <service
+      android:name="dev.capri.apps.CapriEyes"
+      android:exported="false"
+      android:foregroundServiceType="mediaProjection" />
     <service
       android:name="dev.capri.apps.CapriEars"
       android:exported="false"

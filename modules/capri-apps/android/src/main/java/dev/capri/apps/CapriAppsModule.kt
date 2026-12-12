@@ -1,6 +1,9 @@
 package dev.capri.apps
 
+import android.app.Activity
 import android.app.AppOpsManager
+import android.media.projection.MediaProjectionConfig
+import android.media.projection.MediaProjectionManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -32,7 +35,7 @@ class CapriAppsModule : Module() {
     Name("CapriApps")
 
     /** A line the floating Capri says: the app speaks it with her real voice */
-    Events("onOverlayLine", "onVoiceDone", "onWake", "onReact")
+    Events("onOverlayLine", "onVoiceDone", "onWake", "onReact", "onEyes", "onEyesState")
 
     OnCreate {
       instance = this@CapriAppsModule
@@ -170,6 +173,58 @@ class CapriAppsModule : Module() {
     Function("startEars") { locale: String -> CapriEars.start(context, locale) }
     Function("stopEars") { CapriEars.stop(context) }
 
+    // ---------- her eyes (CapriEyes) ----------
+
+    /** Asks Android for the screen capture (the user approves it) and starts it. True when approved */
+    AsyncFunction("requestCapture") { title: String, text: String, pause: String, stop: String, promise: Promise ->
+      val activity = appContext.currentActivity
+      if (activity == null || CapriEyes.running) {
+        promise.resolve(CapriEyes.running)
+        return@AsyncFunction
+      }
+      pendingCapture = promise
+      captureStrings = arrayOf(title, text, pause, stop)
+      val manager = activity.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+      // Android 14 lets the user share one app only: ask for the whole screen
+      val intent = if (Build.VERSION.SDK_INT >= 34) {
+        manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+      } else {
+        manager.createScreenCaptureIntent()
+      }
+      activity.startActivityForResult(intent, REQ_CAPTURE)
+    }
+
+    OnActivityResult { _, payload ->
+      if (payload.requestCode != REQ_CAPTURE) return@OnActivityResult
+      val promise = pendingCapture
+      pendingCapture = null
+      val data = payload.data
+      if (payload.resultCode == Activity.RESULT_OK && data != null) {
+        val s = captureStrings
+        promise?.resolve(CapriEyes.start(context, payload.resultCode, data, s[0], s[1], s[2], s[3]))
+      } else {
+        promise?.resolve(false)
+      }
+    }
+
+    Function("stopEyes") { CapriEyes.stop(context) }
+    Function("eyesRunning") { CapriEyes.running }
+    Function("eyesPaused") { CapriEyes.paused }
+    Function("eyesWatch") { everySec: Int, heartbeatSec: Int -> CapriEyes.watch(everySec, heartbeatSec) }
+    Function("eyesUnwatch") { CapriEyes.unwatch() }
+    Function("eyesSkip") { list: List<String> -> CapriEyes.skip = list }
+
+    /** A small picture of the screen as base64 JPEG, or null (not running, paused or a private app is in front) */
+    AsyncFunction("eyesGrab") { maxSide: Int, quality: Int, promise: Promise ->
+      Thread { promise.resolve(CapriEyes.grab(maxSide, quality)) }.start()
+    }
+
+    /** The app in front: its name, its package and whether it is private (never captured) */
+    Function("frontApp") {
+      val pkg = CapriEyes.front(context)
+      mapOf("pkg" to pkg, "label" to if (pkg.isEmpty()) "" else CapriEyes.label(context, pkg), "private" to CapriEyes.isPrivate(pkg))
+    }
+
     /** A wait that still ends while the app is in the background (JavaScript timers stop there) */
     AsyncFunction("sleep") { ms: Int, promise: Promise ->
       Handler(Looper.getMainLooper()).postDelayed({ promise.resolve(null) }, ms.toLong())
@@ -185,6 +240,15 @@ class CapriAppsModule : Module() {
       } catch (_: Exception) {
       }
     }
+
+    @Volatile private var pendingCapture: Promise? = null
+    @Volatile private var captureStrings = arrayOf("", "", "", "")
+    private const val REQ_CAPTURE = 7411
+
+    fun emitEyes(app: String, pkg: String, diff: Float, due: Boolean) =
+      emit("onEyes", mapOf("app" to app, "pkg" to pkg, "diff" to diff.toDouble(), "due" to due))
+
+    fun emitEyesState() = emit("onEyesState", mapOf("running" to CapriEyes.running, "paused" to CapriEyes.paused))
 
     /** What was said after "Hey Capri" */
     fun emitWake(text: String) = emit("onWake", mapOf("text" to text))

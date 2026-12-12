@@ -739,6 +739,9 @@ class CapriOverlayService : Service() {
   }
 
   /** Near the ✕ it grows and fills: let go there and she closes */
+  /** The app in front, as last seen */
+  fun frontPackage(): String = frontPkg
+
   private fun updateCloseHover(fingerX: Float, fingerY: Float) {
     val close = closeTarget ?: return
     val cx = posX + size / 2f

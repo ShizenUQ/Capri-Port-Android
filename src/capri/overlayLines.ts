@@ -1,5 +1,6 @@
 import type { OverlayLines } from '../../modules/capri-apps'
 import { tr, type Lang } from '../i18n'
+import { pooled } from '../brain/linePool'
 
 /** The floating Capri's lines in the user's language (the native service only fills {app}, {name}, {min}) */
 export function overlayLines(lang: Lang): OverlayLines {
@@ -13,11 +14,11 @@ export function overlayLines(lang: Lang): OverlayLines {
     notifTitle: tr(lang, 'ov_notifTitle'),
     notifText: tr(lang, 'ov_notifText'),
     hide: tr(lang, 'ov_hide'),
-    sit: list('ov_sit'),
-    pet: list('ov_pet'),
-    scared: list('ov_scared'),
-    relief: list('ov_relief'),
-    drop: list('ov_drop'),
+    sit: [...list('ov_sit'), ...pooled(lang, 'sit')],
+    pet: [...list('ov_pet'), ...pooled(lang, 'pet')],
+    scared: [...list('ov_scared'), ...pooled(lang, 'scared')],
+    relief: [...list('ov_relief'), ...pooled(lang, 'relief')],
+    drop: [...list('ov_drop'), ...pooled(lang, 'drop')],
     touchOn: tr(lang, 'ov_touchOn'),
     touchOff: tr(lang, 'ov_touchOff'),
     earsText: tr(lang, 'ov_earsText'),

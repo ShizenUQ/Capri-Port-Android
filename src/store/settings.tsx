@@ -28,6 +28,14 @@ export interface Settings {
   memory: boolean
   /** How often she speaks on her own */
   chatter: 'quiet' | 'normal' | 'chatty'
+  /** Her eyes: only when spoken to, or also looking by herself */
+  vision: 'ask' | 'watch'
+  /** Seconds between cheap looks in watch mode */
+  watchEvery: 3 | 5 | 10
+  /** Most pictures sent per day in watch mode */
+  lookCap: number
+  /** Words of package names she never looks at */
+  eyesSkip: string[]
 }
 
 const SETTINGS_ITEM = 'capri.settings.v1'
@@ -48,6 +56,10 @@ const DEFAULTS: Settings = {
   brain: 'none',
   memory: true,
   chatter: 'normal',
+  vision: 'ask',
+  watchEvery: 5,
+  lookCap: 600,
+  eyesSkip: [],
   cloud: { preset: 'google', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: '' }
 }
 

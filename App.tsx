@@ -10,6 +10,8 @@ import { ShareTechMono_400Regular } from '@expo-google-fonts/share-tech-mono'
 import { chatLog } from './src/store/chatLog'
 import { reactTo } from './src/brain/react'
 import { loadMemory } from './src/brain/memory'
+import { loadPool, refreshPool } from './src/brain/linePool'
+import { startVision } from './src/brain/vision'
 import { BrainScreen } from './src/screens/BrainScreen'
 import { canDrawOverlays, onOverlayLine, onReact, overlaySay, overlaySupported, startEars, startOverlay, stopEars, stopOverlay } from './modules/capri-apps'
 import { loadVoice, speakLine } from './src/voice/voice'
@@ -36,6 +38,7 @@ function Root(): React.JSX.Element {
   useEffect(() => {
     void loadVoice().finally(() => setVoiceReady(true))
     void loadMemory()
+    void loadPool()
   }, [])
 
   const ready = loaded && voiceReady
@@ -94,6 +97,17 @@ function Root(): React.JSX.Element {
   useEffect(() => {
     if (booted && ready && page === 'boot') setPage(settings.setupDone ? 'home' : 'setup')
   }, [booted, ready, page, settings.setupDone])
+
+  // Her eyes: watch mode's cheap looks
+  useEffect(() => {
+    if (!ready || !overlaySupported) return
+    return startVision()
+  }, [ready])
+
+  // A fresh batch of the lines she says on the spot (petted, put down...), written ahead by the AI
+  useEffect(() => {
+    if (ready && settings.setupDone) void loadPool().then(refreshPool)
+  }, [ready, settings.setupDone, settings.lang, settings.cloud.model])
 
   if (!ready) return <View style={{ flex: 1, backgroundColor: cp.bg }} />
   if (page === 'boot') return <Boot onDone={() => setBooted(true)} />

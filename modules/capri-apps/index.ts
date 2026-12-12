@@ -1,6 +1,22 @@
 import { Platform } from 'react-native'
 import { requireOptionalNativeModule } from 'expo-modules-core'
 
+export interface FrontApp {
+  pkg: string
+  label: string
+  /** A bank, wallet, password manager or an app the user listed: never captured */
+  private: boolean
+}
+
+export interface EyesTick {
+  app: string
+  pkg: string
+  /** How much the screen changed since the last look, 0 to 1 */
+  diff: number
+  /** The slow timer ran out: time for a look even if little changed */
+  due: boolean
+}
+
 export interface LaunchableApp {
   label: string
   packageName: string
@@ -31,7 +47,16 @@ interface CapriAppsNative {
   stopEars(): void
   overlayState(state: string, text: string | null, maxMs: number): void
   sleep(ms: number): Promise<void>
-  addListener?(event: 'onOverlayLine' | 'onVoiceDone' | 'onWake' | 'onReact', cb: (e: any) => void): { remove(): void }
+  requestCapture(title: string, text: string, pause: string, stop: string): Promise<boolean>
+  stopEyes(): void
+  eyesRunning(): boolean
+  eyesPaused(): boolean
+  eyesWatch(everySec: number, heartbeatSec: number): void
+  eyesUnwatch(): void
+  eyesSkip(list: string[]): void
+  eyesGrab(maxSide: number, quality: number): Promise<string | null>
+  frontApp(): FrontApp
+  addListener?(event: 'onOverlayLine' | 'onVoiceDone' | 'onWake' | 'onReact' | 'onEyes' | 'onEyesState', cb: (e: any) => void): { remove(): void }
 }
 
 /** Android only. Missing on iOS, on the web and in Expo Go: every call then answers "can't" */
@@ -176,5 +201,29 @@ export const startEars = (locale: string): boolean => safe(() => native?.startEa
 export const stopEars = (): void => safe(() => native?.stopEars(), undefined)
 export function onWake(cb: (text: string) => void): () => void {
   const sub = safe(() => native?.addListener?.('onWake', (e) => cb(e.text)), undefined)
+  return () => sub?.remove()
+}
+
+// ---------- her eyes: a screen capture the user approved ----------
+/** Android asks the user to approve; resolves true when the eyes are on */
+export const requestCapture = (title: string, text: string, pause: string, stop: string): Promise<boolean> =>
+  native ? native.requestCapture(title, text, pause, stop).catch(() => false) : Promise.resolve(false)
+export const stopEyes = (): void => safe(() => native?.stopEyes(), undefined)
+export const eyesRunning = (): boolean => safe(() => native?.eyesRunning() ?? false, false)
+export const eyesPaused = (): boolean => safe(() => native?.eyesPaused() ?? false, false)
+/** A cheap look every `everySec`; a tick is sent when the screen changed, or every `heartbeatSec` */
+export const eyesWatch = (everySec: number, heartbeatSec: number): void => safe(() => native?.eyesWatch(Math.round(everySec), Math.round(heartbeatSec)), undefined)
+export const eyesUnwatch = (): void => safe(() => native?.eyesUnwatch(), undefined)
+/** Words of package names she never looks at, on top of the built-in private ones */
+export const eyesSkip = (list: string[]): void => safe(() => native?.eyesSkip(list), undefined)
+/** The screen as a small base64 JPEG; null when the eyes are off or paused, or a private app is in front */
+export const eyesGrab = (maxSide = 768, quality = 65): Promise<string | null> => (native ? native.eyesGrab(maxSide, quality).catch(() => null) : Promise.resolve(null))
+export const frontApp = (): FrontApp => safe(() => native?.frontApp() ?? { pkg: '', label: '', private: true }, { pkg: '', label: '', private: true })
+export function onEyes(cb: (e: EyesTick) => void): () => void {
+  const sub = safe(() => native?.addListener?.('onEyes', (e) => cb(e as EyesTick)), undefined)
+  return () => sub?.remove()
+}
+export function onEyesState(cb: (e: { running: boolean; paused: boolean }) => void): () => void {
+  const sub = safe(() => native?.addListener?.('onEyesState', (e) => cb(e)), undefined)
   return () => sub?.remove()
 }

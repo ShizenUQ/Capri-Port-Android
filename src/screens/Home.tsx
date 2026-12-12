@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import * as Haptics from 'expo-haptics'
 import Svg, { Circle, Path, Rect } from 'react-native-svg'
 import { handleUserText } from '../brain/agent'
+import { lookNow } from '../brain/vision'
 import { GlitchCapri, type CapriMood } from '../capri/GlitchCapri'
 import { playSfx } from '../capri/sfx'
 import type { ChatTurn } from '../brain/types'
@@ -102,7 +103,7 @@ export function Home({ onSettings, onBrain }: { onSettings: () => void; onBrain:
     }
   }, [])
 
-  const send = async (raw: string): Promise<void> => {
+  const send = async (raw: string, screen?: { image: string | null; blocked: boolean }): Promise<void> => {
     const line = raw.trim()
     if (!line || busy) return
     setText('')
@@ -113,7 +114,7 @@ export function Home({ onSettings, onBrain }: { onSettings: () => void; onBrain:
     // Left the app while she thinks: the floating Capri shows her eye
     overlayState('think', 90_000)
     try {
-      const reply = await handleUserText(line, history.current)
+      const reply = await handleUserText(line, history.current, screen)
       history.current = [...history.current, { role: 'user' as const, content: line }, { role: 'assistant' as const, content: reply.say }].slice(-MAX_HISTORY)
       void sayLine(reply.say, reply.mood === 'sleep' ? 'sleep' : reply.mood === 'happy' ? 'happy' : reply.mood === 'curious' ? 'curious' : 'standing', reply.lang, line)
     } finally {
@@ -136,7 +137,8 @@ export function Home({ onSettings, onBrain }: { onSettings: () => void; onBrain:
   // Said after "Hey Capri", from anywhere
   const sendRef = useRef(send)
   sendRef.current = send
-  useEffect(() => onWake((heard) => void sendRef.current(heard)), [])
+  // With her eyes on, a picture of the screen goes with what you said: "what does this mean?" just works
+  useEffect(() => onWake((heard) => void lookNow().then((screen) => sendRef.current(heard, screen))), [])
 
   // "Try" in Help: what it suggested is said as soon as the chat is back
   useEffect(() => {

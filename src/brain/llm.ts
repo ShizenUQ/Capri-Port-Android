@@ -53,9 +53,13 @@ async function cloudChat(messages: ChatTurn[], json: boolean): Promise<string> {
       signal: controller.signal,
       body: JSON.stringify({
         model: cloud.model,
-        messages,
+        messages: messages.map((m) =>
+          m.image
+            ? { role: m.role, content: [{ type: 'text', text: m.content }, { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${m.image}` } }] }
+            : { role: m.role, content: m.content }
+        ),
         temperature: 0.95,
-        max_tokens: 400,
+        max_tokens: 500,
         ...(json ? { response_format: { type: 'json_object' } } : {}),
         // Gemini 2.5 Flash thinks before answering unless told not to: seconds saved on every reply
         ...(json && /gemini-2\.5-flash/.test(cloud.model) ? { reasoning_effort: 'none' } : {})

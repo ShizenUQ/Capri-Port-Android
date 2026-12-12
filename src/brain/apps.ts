@@ -1,4 +1,5 @@
 import { Linking, Platform } from 'react-native'
+import { complete, activeBrain } from './llm'
 import { hasNativeApps, isAndroidAppInstalled, listLaunchableApps, openAndroidApp, playFromSearch, type LaunchableApp } from '../../modules/capri-apps'
 
 /**
@@ -37,6 +38,17 @@ export const KNOWN_APPS: KnownApp[] = [
   { name: 'Mercado Pago', aliases: ['mercado pago', 'mercadopago'], android: 'com.mercadopago.wallet', ios: 'mercadopago://', web: 'https://www.mercadopago.com' },
   { name: 'Mercado Libre', aliases: ['mercado libre', 'mercadolibre', 'meli'], android: 'com.mercadolibre', ios: 'meli://', web: 'https://www.mercadolibre.com' },
   { name: 'Chrome', aliases: ['chrome', 'navegador', 'browser'], android: 'com.android.chrome', ios: 'googlechrome://', web: 'https://www.google.com' },
+  { name: 'Mobile Legends', aliases: ['mlbb', 'ml', 'mobile legends', 'mobile legend', 'mobile legends bang bang'], android: 'com.mobile.legends' },
+  { name: 'Free Fire', aliases: ['free fire', 'ff', 'freefire'], android: 'com.dts.freefireth' },
+  { name: 'PUBG Mobile', aliases: ['pubg', 'pubgm', 'pubg mobile'], android: 'com.tencent.ig' },
+  { name: 'Call of Duty Mobile', aliases: ['codm', 'cod', 'call of duty', 'cod mobile'], android: 'com.activision.callofduty.shooter' },
+  { name: 'Genshin Impact', aliases: ['genshin', 'genshin impact'], android: 'com.miHoYo.GenshinImpact' },
+  { name: 'Roblox', aliases: ['roblox', 'robux'], android: 'com.roblox.client' },
+  { name: 'Wild Rift', aliases: ['wild rift', 'wr', 'lol wild rift'], android: 'com.riotgames.league.wildrift' },
+  { name: 'Clash of Clans', aliases: ['coc', 'clash of clans'], android: 'com.supercell.clashofclans' },
+  { name: 'Brawl Stars', aliases: ['brawl stars', 'bs'], android: 'com.supercell.brawlstars' },
+  { name: 'Minecraft', aliases: ['minecraft', 'mc'], android: 'com.mojang.minecraftpe' },
+  { name: 'GCash', aliases: ['gcash', 'g cash'], android: 'com.globe.gcash.android' },
   { name: 'Camera', aliases: ['camara', 'camera', 'la camara'], ios: undefined },
   { name: 'Settings', aliases: ['ajustes', 'configuracion', 'settings', 'config'], android: 'com.android.settings', ios: 'app-settings:' }
 ]
@@ -95,7 +107,11 @@ async function findInstalled(query: string): Promise<LaunchableApp | null> {
   const scored = apps.map((a) => {
     const label = normalize(a.label)
     let score = 99
+    // "mlbb" for Mobile Legends: Bang Bang: the first letters of the words
+    const initials = label.split(' ').map((w) => w[0]).join('')
     if (label === q) score = 0
+    else if (q.length >= 2 && initials === q) score = 1
+    else if (q.length >= 2 && label.split(' ').length > 1 && initials.startsWith(q)) score = 2
     else if (label.startsWith(q) || q.startsWith(label)) score = 1
     else if (label.split(' ').includes(q)) score = 2
     else if (label.includes(q)) score = 3
@@ -105,6 +121,32 @@ async function findInstalled(query: string): Promise<LaunchableApp | null> {
   scored.sort((x, y) => x.score - y.score)
   const best = scored[0]
   return best && best.score <= 6 ? best.a : null
+}
+
+/** Nothing close by name: the AI picks from what's installed ("the zombie game", "my bank") */
+async function askWhich(query: string): Promise<LaunchableApp | null> {
+  if (activeBrain() === 'none') return null
+  const apps = await installedApps()
+  if (!apps.length) return null
+  try {
+    const raw = await complete(
+      [
+        {
+          role: 'system',
+          content: 'You match what someone asked to open with their installed apps. Reply ONLY with JSON {"app":"<exact name from the list>"}, or {"app":""} when none fits. Nicknames and abbreviations count (mlbb = Mobile Legends: Bang Bang).'
+        },
+        { role: 'user', content: `They asked to open: "${query}"\nInstalled apps:\n${apps.map((a) => a.label).join('\n')}` }
+      ],
+      true
+    )
+    const start = raw.indexOf('{')
+    const end = raw.lastIndexOf('}')
+    if (start < 0 || end <= start) return null
+    const name = String((JSON.parse(raw.slice(start, end + 1)) as { app?: unknown }).app || '').trim()
+    return name ? apps.find((a) => a.label === name) || null : null
+  } catch {
+    return null
+  }
 }
 
 export interface OpenResult {
@@ -121,7 +163,7 @@ export async function openApp(query: string, opts: { phoneOnly?: boolean } = {})
   if (Platform.OS === 'android') {
     if (known?.android && openAndroidApp(known.android)) return { ok: true, name: known.name }
     if (hasNativeApps) {
-      const found = await findInstalled(query)
+      const found = (await findInstalled(query)) || (await askWhich(query))
       if (found && openAndroidApp(found.packageName)) return { ok: true, name: found.label }
     }
   } else if (known?.ios) {

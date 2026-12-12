@@ -13,7 +13,7 @@ In English, use lively conversational Night City cadence; choom, choomba, nova, 
 Stay in character while being truthful about the real device: only report actions that actually happen. Never invent a system status.
 Variety matters: never reuse a phrase, opener, joke or sentence shape from your earlier replies in this chat; say each thing a fresh way.`
 
-function systemPrompt(replyLang: Lang): string {
+function systemPrompt(replyLang: Lang, screen: 'none' | 'seen' | 'private' = 'none'): string {
   const s = settingsNow()
   const now = new Date()
   return `${CAPRI_STYLE}
@@ -35,8 +35,8 @@ Answer ONLY with one JSON object, no markdown:
 {"do":"alarm","hour":<0-23>,"minute":<0-59>,"label":"<optional>"}
 {"do":"settings","panel":"wifi|bluetooth|display|sound|battery (optional)"}
 Only use an action when they ask for it. In "say", talk as if it's happening (it will be done right after).
-HONESTY: you can only do what the actions above do. If they ask for something none of them can do (read their messages, see the phone's screen, edit a file, buy something...), say plainly that you can't do that yet and, if it helps, what you can do instead. Never claim you did, sent, opened or saw something unless an action in this same answer does it, and never make up results, file contents or what is on a screen.
-VOICE: you are Capri and you talk directly to your partner: say "I" for yourself and "you" for them. Never talk about Capri or about them in the third person, and never tell them to ask someone else.`
+HONESTY: you can only do what the actions above do. If they ask for something none of them can do (read their messages, see the phone's screen, edit a file, buy something...), say plainly that you can't do that yet and, if it helps, what you can do instead. Never claim you did, sent, opened or saw something unless an action in this same answer does it (or, when a screenshot is attached to their message, something you really see in it), and never make up results, file contents or what is on a screen.
+${screen === 'seen' ? `SCREEN: a screenshot of their phone's screen right now is attached to their latest message. Use it to answer. Say only what you can actually see; if something is too small or unclear, say so; never guess at text you cannot read.\n` : screen === 'private' ? `SCREEN: they are in a private app (banking, wallet, passwords...), so you are not looking at their screen. If they asked about it, say briefly that you won't look there.\n` : ''}VOICE: you are Capri and you talk directly to your partner: say "I" for yourself and "you" for them. Never talk about Capri or about them in the third person, and never tell them to ask someone else.`
 }
 
 export type Mood = 'talking' | 'happy' | 'curious' | 'sleep'
@@ -100,7 +100,7 @@ function memoryCommand(text: string, lang: Lang): string | null {
 }
 
 /** One thing the user said or typed, start to finish */
-export async function handleUserText(text: string, history: ChatTurn[]): Promise<AgentReply> {
+export async function handleUserText(text: string, history: ChatTurn[], screen?: { image: string | null; blocked: boolean }): Promise<AgentReply> {
   // Fixed lines and the model's answer follow the language the user spoke in, not only the setting
   const lang = detectLang(text, settingsNow().lang)
   const remembered = memoryCommand(text, lang)
@@ -112,7 +112,8 @@ export async function handleUserText(text: string, history: ChatTurn[]): Promise
   }
   if (activeBrain() === 'none') return { say: tr(lang, 'brain_none'), mood: 'sleep', lang }
 
-  const messages: ChatTurn[] = [{ role: 'system', content: systemPrompt(lang) }, ...history.slice(-MAX_HISTORY), { role: 'user', content: text }]
+  const seen = screen?.image ? 'seen' : screen?.blocked ? 'private' : 'none'
+  const messages: ChatTurn[] = [{ role: 'system', content: systemPrompt(lang, seen) }, ...history.slice(-MAX_HISTORY), { role: 'user', content: text, ...(screen?.image ? { image: screen.image } : {}) }]
   let raw: string
   try {
     raw = await complete(messages, true)
