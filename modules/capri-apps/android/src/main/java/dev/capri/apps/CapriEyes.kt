@@ -193,6 +193,10 @@ class CapriEyes : Service() {
       work = Handler(worker!!.looper)
       val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
       val p = manager.getMediaProjection(code, data)
+      if (p == null) {
+        stopSelf()
+        return START_NOT_STICKY
+      }
       projection = p
       // Android 14 wants this before the display is made; it also tells us when the user stops sharing
       p.registerCallback(object : MediaProjection.Callback() {
