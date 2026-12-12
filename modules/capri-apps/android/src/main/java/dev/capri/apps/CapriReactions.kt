@@ -86,8 +86,15 @@ object CapriReactions {
 
   private fun pick(arr: org.json.JSONArray?): String? {
     if (arr == null || arr.length() == 0) return null
-    return arr.optString((0 until arr.length()).random(), null)
+    // Never the same line twice in a row
+    val key = arr.toString().hashCode()
+    var i = (0 until arr.length()).random()
+    if (arr.length() > 1) while (i == last[key]) i = (0 until arr.length()).random()
+    last[key] = i
+    return arr.optString(i, null)
   }
+
+  private val last = HashMap<Int, Int>()
 
   private fun fill(line: String, app: String, name: String, min: Int = 0): String =
     line.replace("{app}", app).replace("{name}", if (name.isBlank()) "" else ", $name").replace("{min}", min.toString())

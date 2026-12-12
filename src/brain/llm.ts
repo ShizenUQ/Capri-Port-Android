@@ -54,7 +54,7 @@ async function cloudChat(messages: ChatTurn[], json: boolean): Promise<string> {
       body: JSON.stringify({
         model: cloud.model,
         messages,
-        temperature: 0.8,
+        temperature: 0.95,
         max_tokens: 400,
         ...(json ? { response_format: { type: 'json_object' } } : {}),
         // Gemini 2.5 Flash thinks before answering unless told not to: seconds saved on every reply

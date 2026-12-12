@@ -242,8 +242,9 @@ class CapriOverlayService : Service() {
     val up = CapriCloseUp(this)
     val frame = FrameLayout(this).apply {
       addView(image, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
-      addView(pat, FrameLayout.LayoutParams(size / 2, size / 2, Gravity.TOP or Gravity.END))
       addView(up, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+      // The hand goes on top of her frame
+      addView(pat, FrameLayout.LayoutParams(size / 2, size / 2, Gravity.TOP or Gravity.END))
     }
     // Up in the air, not on the bottom edge
     posX = (screenW - size - dp(12f)).toFloat()
@@ -625,7 +626,12 @@ class CapriOverlayService : Service() {
   private val pet = Runnable {
     petting = true
     behaviour = Behaviour.STILL
+    main.removeCallbacks(calmDown)
+    told = "rest"
+    toldText = null
     setMood("standing")
+    // A small buzz so you know the pet started
+    root?.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
     // The desktop shows her talking face while she's petted, with the hand on top of the frame
     CapriVoice.stop()
     drawable("pat")?.let { d ->
@@ -670,7 +676,7 @@ class CapriOverlayService : Service() {
       private var downY = 0f
       private var startX = 0f
       private var startY = 0f
-      private val slop = ViewConfiguration.get(this@CapriOverlayService).scaledTouchSlop * 2
+      private val slop = ViewConfiguration.get(this@CapriOverlayService).scaledTouchSlop * 3
 
       @SuppressLint("ClickableViewAccessibility")
       override fun onTouch(v: View, e: MotionEvent): Boolean {
@@ -683,7 +689,8 @@ class CapriOverlayService : Service() {
             dragging = false
             lastTouched = SystemClock.uptimeMillis()
             restUntil = lastTouched + 10_000
-            if (!active) main.postDelayed(pet, PET_AFTER_MS)
+            // Held still on her: petted (unless she's mid-scare or listening)
+            if (!scared && !CapriEars.listening) main.postDelayed(pet, PET_AFTER_MS)
           }
           MotionEvent.ACTION_MOVE -> {
             val dx = e.rawX - downX
@@ -719,7 +726,7 @@ class CapriOverlayService : Service() {
                 setMood("closed")
                 sprite?.translationY = 0f
                 closeUp?.glitch()
-                main.postDelayed({ stopSelf() }, 1100L)
+                main.postDelayed({ stopSelf() }, 1600L)
                 return true
               }
               setMood("standing")
