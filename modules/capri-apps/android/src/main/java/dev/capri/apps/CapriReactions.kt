@@ -108,6 +108,10 @@ object CapriReactions {
 
   fun pet(): String = pick(lines.optJSONArray("pet")) ?: ""
 
+  fun relief(name: String): String = pick(lines.optJSONArray("relief"))?.let { fill(it, "", name) } ?: ""
+
+  fun drop(name: String): String = pick(lines.optJSONArray("drop"))?.let { fill(it, "", name) } ?: ""
+
   fun scared(name: String): String = pick(lines.optJSONArray("scared"))?.let { fill(it, "", name) } ?: ""
 
   fun text(key: String, fallback: String): String = lines.optString(key, fallback).ifBlank { fallback }

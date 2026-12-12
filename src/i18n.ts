@@ -79,6 +79,8 @@ export function detectLang(text: string, fallback: Lang): Lang {
 
 const en = {
   ov_sit: "Got a bird's-eye view of your deck from up here, choomba.|Free from corporate shackles and chilling up here! Watching your screen.|Taking a breather. Ping me whenever you need backup.",
+  ov_relief: "Phew... Never grab me like that again, choomba!|Gah! Warn me before you move me like luggage, {name}!|My soulkiller circuits are still vibrating from that... Geez!|Whew... Back on solid static. Keep your hands to yourself next time!",
+  ov_drop: "Wheee! Repositioning my physical coordinates!|Hey, hands off the cyberware, choomba! But I like this spot.|New coordinates locked! Digging the new vantage point, {name}.|Moved through the static! What are we hacking from here, choomba?|Carried across meatspace! Nice view from up here.",
   ov_pet: "What are you doing?!! Stop doing that!|What are you doing!!!!! stop doing dat!|Hey! What are you doing?! Hands off my hair!",
   ov_scared: "KYAAA!! I told you to stop! You're overloading my neural sensors!!|KYAAA! Hands off!!|Aaaah! Watch the cyberware! You almost dislodged my biochip!",
   ov_touchOn: 'Let me touch her',
@@ -353,6 +355,8 @@ export type MessageKey = keyof typeof en
 
 const es: Record<MessageKey, string> = {
   ov_sit: "Tengo vista panorámica de tu pantalla desde acá arriba, choomba.|¡Libre de ataduras corporativas y descansando acá arriba!|Me tomo un respiro. Avisame cuando quieras hackear algo.",
+  ov_relief: "Uff... ¡No me vuelvas a agarrar así, choomba!|¡Gah! ¡Avisame antes de moverme como una valija, {name}!|Mis circuitos del Soulkiller todavía están vibrando... ¡Qué susto!|Menos mal... De vuelta en estática firme. ¡Mantené las manos quietas la próxima!",
+  ov_drop: "¡Yuuujuuu! ¡Recalibrando coordenadas físicas!|¡Ey, cuidado con el ciberware, choomba! Pero me gusta este lugar.|¡Nuevas coordenadas fijadas! Me copa este punto de vista, {name}.|¡Moviéndome por la estática! ¿Qué hackeamos desde acá, choomba?|¡Paseando por el espacio físico! Lindo panorama desde acá arriba.",
   ov_pet: "¡¿Qué estás haciendo?! ¡Pará de hacer eso!|¡¿Pero qué hacés?! ¡Pará de acariciarme la cabeza!|¡O-oye! ¡No me toques el pelo!",
   ov_scared: "¡¡KYAAA!! ¡Te dije que pares!|¡KYAAA! ¡Sacá las manos de encima!|¡Aaaah! ¡Cuidado con el ciberware!",
   ov_touchOn: 'Dejame tocarla',

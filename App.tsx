@@ -7,6 +7,7 @@ import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { useFonts } from 'expo-font'
 import { Rajdhani_500Medium, Rajdhani_600SemiBold, Rajdhani_700Bold } from '@expo-google-fonts/rajdhani'
 import { ShareTechMono_400Regular } from '@expo-google-fonts/share-tech-mono'
+import { chatLog } from './src/store/chatLog'
 import { canDrawOverlays, onOverlayLine, overlaySupported, startEars, startOverlay, stopEars, stopOverlay } from './modules/capri-apps'
 import { loadVoice, speakLine } from './src/voice/voice'
 import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition'
@@ -52,6 +53,7 @@ function Root(): React.JSX.Element {
     const sub = AppState.addEventListener('change', sync)
     // What she says while floating, in her real voice
     const offLine = onOverlayLine((text) => {
+      chatLog.add('her', text)
       if (settingsNow().voice) void speakLine(text, settings.lang)
     })
     return () => {

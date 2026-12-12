@@ -242,7 +242,7 @@ class CapriOverlayService : Service() {
     val up = CapriCloseUp(this)
     val frame = FrameLayout(this).apply {
       addView(image, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
-      addView(pat, FrameLayout.LayoutParams(size / 2, size / 2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+      addView(pat, FrameLayout.LayoutParams(size / 2, size / 2, Gravity.TOP or Gravity.END))
       addView(up, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
     }
     // Up in the air, not on the bottom edge
@@ -387,7 +387,8 @@ class CapriOverlayService : Service() {
   // ---------- what she's doing right now ----------
 
   private fun wanted(): Look = when {
-    !wantVisible || dragging || petting -> Look.BODY
+    !wantVisible || dragging -> Look.BODY
+    petting -> Look.FACE
     scared -> Look.SCARED
     CapriEars.listening -> Look.EYE
     CapriVoice.speaking -> Look.FACE
@@ -398,7 +399,7 @@ class CapriOverlayService : Service() {
     else -> Look.BODY
   }
 
-  private val active get() = scared || CapriEars.listening || CapriVoice.busy || told != "rest"
+  private val active get() = scared || petting || CapriEars.listening || CapriVoice.busy || told != "rest"
 
   /** Brings the look, the box and the ticking in line with what's going on */
   fun refresh() {
@@ -414,7 +415,7 @@ class CapriOverlayService : Service() {
     val up = closeUp ?: return
     val image = sprite ?: return
     look = next
-    hand?.visibility = View.GONE
+    if (!petting) hand?.visibility = View.GONE
     if (next == Look.BODY) setMood("standing")
     placeWindow()
     if (!wantVisible) {
@@ -579,8 +580,9 @@ class CapriOverlayService : Service() {
       }
       Behaviour.STILL -> {
         val happy = Random.nextInt(100) < if (audio.isMusicActive) 35 else 8
-        setMood(if (happy) "happy" else if (Random.nextInt(8) == 0) "curious" else "standing")
-        if (happy) main.postDelayed({ if (mood == "happy") setMood("standing") }, 3500)
+        setMood(if (!happy && Random.nextInt(8) == 0) "curious" else "standing")
+        // Her happy clip is a full-screen spinning face that looked like a glitch in her small square: she talks instead
+        if (happy) say(CapriReactions.idle())
         9000L + Random.nextLong(7000)
       }
       Behaviour.SITTING -> {
@@ -624,12 +626,15 @@ class CapriOverlayService : Service() {
     petting = true
     behaviour = Behaviour.STILL
     setMood("standing")
+    // The desktop shows her talking face while she's petted, with the hand on top of the frame
+    CapriVoice.stop()
     drawable("pat")?.let { d ->
       hand?.let {
         play(it, d)
         it.visibility = View.VISIBLE
       }
     }
+    refresh()
     say(CapriReactions.pet())
     main.postDelayed(scare, SCARE_AFTER_MS)
   }
@@ -646,6 +651,8 @@ class CapriOverlayService : Service() {
       scared = false
       restUntil = SystemClock.uptimeMillis() + 4000
       refresh()
+      // "Phew... never grab me like that again"
+      say(CapriReactions.relief(name))
     }, 4500)
   }
 
@@ -708,12 +715,16 @@ class CapriOverlayService : Service() {
               val close = overClose
               showClose(false)
               if (close) {
-                // Dropped on the ✕: she's gone until the app is opened and left again
-                stopSelf()
+                // Dropped on the ✕: her red "target terminated" eye, then she's gone until the app is opened and left again
+                setMood("closed")
+                sprite?.translationY = 0f
+                closeUp?.glitch()
+                main.postDelayed({ stopSelf() }, 1100L)
                 return true
               }
               setMood("standing")
               refresh()
+              say(CapriReactions.drop(name))
             }
           }
         }

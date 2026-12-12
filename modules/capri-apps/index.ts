@@ -119,6 +119,8 @@ export interface OverlayLines {
   sit: string[]
   pet: string[]
   scared: string[]
+  relief: string[]
+  drop: string[]
   touchOn: string
   touchOff: string
   earsText: string

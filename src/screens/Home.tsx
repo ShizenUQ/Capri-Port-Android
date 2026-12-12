@@ -12,20 +12,14 @@ import { LANG_LOCALES } from '../i18n'
 import { useSettings } from '../store/settings'
 import { useT, type Lang } from '../i18n'
 import { onPending, takePending } from '../store/pendingPrompt'
+import { chatLog, type LogLine } from '../store/chatLog'
 import { cp, fonts } from '../theme'
 import { CpFrame, CpInput, CpLabel } from '../ui/Cp'
 import { Screen } from '../ui/Screen'
 import { speakLine as speak, stopVoice as stopSpeaking } from '../voice/voice'
 import { useMic } from '../voice/useMic'
 
-interface LogLine {
-  id: number
-  who: 'me' | 'her'
-  text: string
-}
-
 const GREETED_ITEM = 'capri.greeted'
-const MAX_LOG = 40
 const MAX_HISTORY = 16
 
 /** Her home on the phone: Capri, what she just said, the chat and the mic */
@@ -36,7 +30,11 @@ export function Home({ onSettings }: { onSettings: () => void }): React.JSX.Elem
 
   const [mood, setMood] = useState<CapriMood>('standing')
   const [say, setSay] = useState('')
-  const [log, setLog] = useState<LogLine[]>([])
+  const [log, setLog] = useState<LogLine[]>(chatLog.get())
+  useEffect(() => {
+    setLog(chatLog.get())
+    return chatLog.subscribe(() => setLog(chatLog.get()))
+  }, [])
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const history = useRef<ChatTurn[]>([])
@@ -56,8 +54,7 @@ export function Home({ onSettings }: { onSettings: () => void }): React.JSX.Elem
   const nameVar = settings.name ? `, ${settings.name}` : ''
 
   const addLog = (who: LogLine['who'], line: string): void => {
-    if (!line) return
-    setLog((l) => [...l, { id: nextId.current++, who, text: line }].slice(-MAX_LOG))
+    chatLog.add(who, line)
   }
 
   /** She says a line: bubble, log, voice; she talks while the voice plays. Resolves when it's said */

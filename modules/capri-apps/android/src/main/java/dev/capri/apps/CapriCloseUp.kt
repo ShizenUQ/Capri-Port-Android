@@ -62,7 +62,7 @@ class CapriCloseUp(context: Context) : FrameLayout(context), TextureView.Surface
     if (look == Look.FACE && !switching) art.face(mouthArt(level), frameArt(Look.FACE))
   }
 
-  private val sounds: SoundPool = SoundPool.Builder().setMaxStreams(1)
+  private val sounds: SoundPool = SoundPool.Builder().setMaxStreams(4)
     .setAudioAttributes(
       AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
@@ -132,6 +132,11 @@ class CapriCloseUp(context: Context) : FrameLayout(context), TextureView.Surface
   /** Her stuttering burst of switch sounds (playMultiGlitchSound) */
   private fun burst() {
     for (i in 0 until 5) main.postDelayed({ sounds.play(switchSound, 0.65f, 0.65f, 1, 0, 0.9f + Math.random().toFloat() * 0.25f) }, i * 180L)
+  }
+
+  /** One switch sound */
+  fun glitch() {
+    sounds.play(switchSound, 0.65f, 0.65f, 1, 0, 1f)
   }
 
   /** The sound, the glitch in four 90 ms steps, then the new look */

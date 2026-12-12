@@ -16,6 +16,8 @@ export function overlayLines(lang: Lang): OverlayLines {
     sit: list('ov_sit'),
     pet: list('ov_pet'),
     scared: list('ov_scared'),
+    relief: list('ov_relief'),
+    drop: list('ov_drop'),
     touchOn: tr(lang, 'ov_touchOn'),
     touchOff: tr(lang, 'ov_touchOff'),
     earsText: tr(lang, 'ov_earsText'),
