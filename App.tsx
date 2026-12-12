@@ -8,7 +8,10 @@ import { useFonts } from 'expo-font'
 import { Rajdhani_500Medium, Rajdhani_600SemiBold, Rajdhani_700Bold } from '@expo-google-fonts/rajdhani'
 import { ShareTechMono_400Regular } from '@expo-google-fonts/share-tech-mono'
 import { chatLog } from './src/store/chatLog'
-import { canDrawOverlays, onOverlayLine, overlaySupported, startEars, startOverlay, stopEars, stopOverlay } from './modules/capri-apps'
+import { reactTo } from './src/brain/react'
+import { loadMemory } from './src/brain/memory'
+import { BrainScreen } from './src/screens/BrainScreen'
+import { canDrawOverlays, onOverlayLine, onReact, overlaySay, overlaySupported, startEars, startOverlay, stopEars, stopOverlay } from './modules/capri-apps'
 import { loadVoice, speakLine } from './src/voice/voice'
 import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition'
 import { LANG_LOCALES } from './src/i18n'
@@ -22,7 +25,7 @@ import { cp } from './src/theme'
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined)
 
-type Page = 'boot' | 'setup' | 'home' | 'settings'
+type Page = 'boot' | 'setup' | 'home' | 'settings' | 'brain'
 
 function Root(): React.JSX.Element {
   const { settings, loaded } = useSettings()
@@ -32,6 +35,7 @@ function Root(): React.JSX.Element {
 
   useEffect(() => {
     void loadVoice().finally(() => setVoiceReady(true))
+    void loadMemory()
   }, [])
 
   const ready = loaded && voiceReady
@@ -56,9 +60,16 @@ function Root(): React.JSX.Element {
       chatLog.add('her', text)
       if (settingsNow().voice) void speakLine(text, settings.lang)
     })
+    // Something she could comment on: the brain decides if it's worth it and writes the line
+    const offReact = onReact((e) => {
+      void reactTo(e).then((line) => {
+        if (line) overlaySay(line)
+      })
+    })
     return () => {
       sub.remove()
       offLine()
+      offReact()
     }
   }, [ready, settings.overlay, settings.setupDone, settings.lang, settings.name, settings.voice])
 
@@ -93,7 +104,12 @@ function Root(): React.JSX.Element {
   // The chat stays mounted under Settings: going there and back keeps the conversation
   return (
     <View style={{ flex: 1 }}>
-      <Home onSettings={() => setPage('settings')} />
+      <Home onSettings={() => setPage('settings')} onBrain={() => setPage('brain')} />
+      {page === 'brain' && (
+        <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: cp.bg }}>
+          <BrainScreen onClose={() => setPage('home')} />
+        </View>
+      )}
       {page === 'settings' && (
         <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: cp.bg }}>
           <SettingsScreen onClose={() => setPage('home')} onReset={() => setPage('setup')} />

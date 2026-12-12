@@ -32,7 +32,7 @@ class CapriAppsModule : Module() {
     Name("CapriApps")
 
     /** A line the floating Capri says: the app speaks it with her real voice */
-    Events("onOverlayLine", "onVoiceDone", "onWake")
+    Events("onOverlayLine", "onVoiceDone", "onWake", "onReact")
 
     OnCreate {
       instance = this@CapriAppsModule
@@ -188,6 +188,17 @@ class CapriAppsModule : Module() {
 
     /** What was said after "Hey Capri" */
     fun emitWake(text: String) = emit("onWake", mapOf("text" to text))
+
+    /** An app opened, a long session or a quiet while: the app decides if she says anything. False when it isn't there */
+    fun emitReact(event: String, app: String, kind: String, minutes: Int, fallback: String): Boolean {
+      val module = instance ?: return false
+      return try {
+        module.sendEvent("onReact", mapOf("event" to event, "app" to app, "kind" to kind, "minutes" to minutes, "fallback" to fallback))
+        true
+      } catch (_: Exception) {
+        false
+      }
+    }
 
     /** False when the app isn't there to speak it */
     fun emitOverlayLine(line: String): Boolean {

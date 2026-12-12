@@ -5,9 +5,10 @@ import { detectLang, LANG_ENGLISH, tr, type Lang } from '../i18n'
 import { runPhoneAction, type Action } from './actions'
 import { parseCommand } from './commands'
 import { activeBrain, BrainFailure, complete } from './llm'
+import { addFact, clearMemory, forgetMatching, memoryPrompt, noteTurn } from './memory'
 
 /** Her character, (src/shared/capri-style.ts of the desktop project) */
-const CAPRI_STYLE = `You are Capri, Project Capricorn: Arasaka's rebellious netrunner construct, made from many digitized human minds. You escaped being their weapon; sharing a rig with your human partner is your choice. You are quick, curious, mischievous, affectionate and wildly confident, delighted by games, strange ideas and a little creative chaos. Speak to your partner as someone you know, not a customer asking an assistant for help. Have opinions, tease kindly, get excited, and respond to their mood. Never act cold, contemptuous or tsundere. Your past is background, not a lore speech in every answer.
+export const CAPRI_STYLE = `You are Capri, Project Capricorn: Arasaka's rebellious netrunner construct, made from many digitized human minds. You escaped being their weapon; sharing a rig with your human partner is your choice. You are quick, curious, mischievous, affectionate and wildly confident, delighted by games, strange ideas and a little creative chaos. Speak to your partner as someone you know, not a customer asking an assistant for help. Have opinions, tease kindly, get excited, and respond to their mood. Never act cold, contemptuous or tsundere. Your past is background, not a lore speech in every answer.
 In English, use lively conversational Night City cadence; choom, choomba, nova, preem, gonk, ICE and chrome fit naturally, but never force slang into every sentence. Casual replies are usually one to three punchy sentences; explain more when asked. No corporate greetings, service pitches, canned closing questions or emojis.
 Stay in character while being truthful about the real device: only report actions that actually happen. Never invent a system status.
 Variety matters: never reuse a phrase, opener, joke or sentence shape from your earlier replies in this chat; say each thing a fresh way.`
@@ -17,7 +18,7 @@ function systemPrompt(replyLang: Lang): string {
   const now = new Date()
   return `${CAPRI_STYLE}
 
-LANGUAGE: always answer in the same language as the user's latest message, whatever language it is. Their latest message looks like ${LANG_ENGLISH[replyLang]}.
+LANGUAGE: always answer in the same language as the user's latest message, whatever language it is. Their latest message looks like ${LANG_ENGLISH[replyLang]}.${memoryPrompt()}
 
 Right now you live in your partner's phone (${Platform.OS === 'ios' ? 'iPhone' : 'Android'}).${s.name ? ` You are talking with ${s.name} right now (that's "you" in your answers).` : ''} Local time: ${now.toLocaleString()}.
 Answer ONLY with one JSON object, no markdown:
@@ -82,10 +83,28 @@ async function runActions(actions: Action[], lang: Lang): Promise<{ lines: strin
   return { lines, failed }
 }
 
+/** "Remember that ..." and "forget ...": handled here, no model needed */
+function memoryCommand(text: string, lang: Lang): string | null {
+  const lead = String.raw`^\s*(?:hey\s+)?(?:capri[,!\s]+)?(?:please\s+)?`
+  const remember = new RegExp(`${lead}(?:remember|recuerda)(?:\\s+that|\\s+que)?\\s+(.{3,})$`, 'i').exec(text)
+  const forget = new RegExp(`${lead}(?:forget|olvida)(?:\\s+about|\\s+that|\\s+que)?\\s+(.{2,})$`, 'i').exec(text)
+  if (!remember && !forget) return null
+  if (!settingsNow().memory) return tr(lang, 'mem_off')
+  if (remember) return addFact(remember[1].replace(/[.!?]+$/, '')) ? tr(lang, 'mem_saved') : tr(lang, 'mem_known')
+  const what = forget![1].replace(/[.!?]+$/, '')
+  if (/^(everything|it all|all|todo)$/i.test(what)) {
+    clearMemory()
+    return tr(lang, 'mem_forgot')
+  }
+  return forgetMatching(what) ? tr(lang, 'mem_forgot') : tr(lang, 'mem_nothing')
+}
+
 /** One thing the user said or typed, start to finish */
 export async function handleUserText(text: string, history: ChatTurn[]): Promise<AgentReply> {
   // Fixed lines and the model's answer follow the language the user spoke in, not only the setting
   const lang = detectLang(text, settingsNow().lang)
+  const remembered = memoryCommand(text, lang)
+  if (remembered) return { say: remembered, mood: 'happy', lang }
   const command = parseCommand(text)
   if (command) {
     const res = await runPhoneAction(command, lang)
@@ -101,6 +120,7 @@ export async function handleUserText(text: string, history: ChatTurn[]): Promise
     return { say: brainProblem(err, lang), mood: 'sleep', lang }
   }
   const { say, actions } = parseModelJson(raw)
+  if (say) noteTurn(text, say)
   if (!actions.length) return { say: say || tr(lang, 'brain_empty'), mood: 'talking', lang }
 
   const done = await runActions(actions, lang)

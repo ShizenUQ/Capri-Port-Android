@@ -94,7 +94,7 @@ class CapriOverlayService : Service() {
   private var closeUp: CapriCloseUp? = null
   private var bubble: CapriBubble? = null
   /** The ✕ at the bottom while she's dragged: dropped on it, she closes */
-  private var closeTarget: TextView? = null
+  private var closeTarget: CapriCloseButton? = null
   private lateinit var closeParams: WindowManager.LayoutParams
   private lateinit var spriteParams: WindowManager.LayoutParams
   private lateinit var bubbleParams: WindowManager.LayoutParams
@@ -261,19 +261,8 @@ class CapriOverlayService : Service() {
     bubbleParams.alpha = 0.8f
     wm.addView(text, bubbleParams)
 
-    val closeSize = dp(64f)
-    val close = TextView(this).apply {
-      setText("✕")
-      gravity = Gravity.CENTER
-      setTextColor(Color.parseColor("#FF5F57"))
-      setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
-      background = GradientDrawable().apply {
-        shape = GradientDrawable.OVAL
-        setColor(Color.parseColor("#E6110A0B"))
-        setStroke(dp(2f), Color.parseColor("#FF5F57"))
-      }
-      visibility = View.GONE
-    }
+    val closeSize = dp(44f)
+    val close = CapriCloseButton(this).apply { visibility = View.GONE }
     closeParams = window(closeSize, closeSize, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
     closeParams.x = screenW / 2 - closeSize / 2
     closeParams.y = screenH - closeSize - dp(96f)
@@ -706,7 +695,7 @@ class CapriOverlayService : Service() {
             }
             if (dragging) {
               moveTo(startX + dx, startY + dy)
-              updateCloseHover()
+              updateCloseHover(e.rawX, e.rawY)
             }
           }
           MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -745,22 +734,26 @@ class CapriOverlayService : Service() {
     overClose = false
     close.scaleX = 1f
     close.scaleY = 1f
+    close.near = false
     close.visibility = if (show) View.VISIBLE else View.GONE
   }
 
   /** Near the ✕ it grows and fills: let go there and she closes */
-  private fun updateCloseHover() {
+  private fun updateCloseHover(fingerX: Float, fingerY: Float) {
     val close = closeTarget ?: return
     val cx = posX + size / 2f
     val cy = posY + size / 2f
     val tx = closeParams.x + closeParams.width / 2f
     val ty = closeParams.y + closeParams.height / 2f
-    val near = Math.hypot((cx - tx).toDouble(), (cy - ty).toDouble()) < dp(100f)
+    // Either her or your finger over the ✕ counts
+    val byHer = Math.hypot((cx - tx).toDouble(), (cy - ty).toDouble())
+    val byFinger = Math.hypot((fingerX - tx).toDouble(), (fingerY - ty).toDouble())
+    val near = minOf(byHer, byFinger) < dp(130f)
     if (near == overClose) return
     overClose = near
+    if (near) close.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
     close.animate().scaleX(if (near) 1.3f else 1f).scaleY(if (near) 1.3f else 1f).setDuration(120).start()
-    (close.background as? GradientDrawable)?.setColor(Color.parseColor(if (near) "#FF5F57" else "#E6110A0B"))
-    close.setTextColor(Color.parseColor(if (near) "#140808" else "#FF5F57"))
+    close.near = near
   }
 
   // ---------- her own remarks ----------
@@ -814,13 +807,14 @@ class CapriOverlayService : Service() {
       val app = CapriReactions.classify(packageManager, frontPkg)
       nextNagAt = now + NAG_EVERY_MS
       if (app != null && app.kind != CapriReactions.Kind.CHAT && app.kind != CapriReactions.Kind.MUSIC && app.kind != CapriReactions.Kind.OTHER) {
-        say(CapriReactions.longTime(app, ((now - frontSince) / 60000L).toInt(), name))
+        val minutes = ((now - frontSince) / 60000L).toInt()
+        react("long", app, minutes, CapriReactions.longTime(app, minutes, name))
       }
     }
     // Quiet for a long while: something small, rarely
     if (wantVisible && now - lastLineAt > 8 * 60_000L && now - lastIdleLineAt > 8 * 60_000L && Random.nextInt(4) == 0) {
       lastIdleLineAt = now
-      say(CapriReactions.idle())
+      react("idle", null, 0, CapriReactions.idle())
     }
   }
 
@@ -830,6 +824,15 @@ class CapriOverlayService : Service() {
     // Not every time: once per app every 10 minutes, and never two lines back to back
     if (now - (lastLineFor[pkg] ?: 0L) < 10 * 60_000L || now - lastLineAt < 45_000L) return
     lastLineFor[pkg] = now
-    main.postDelayed({ say(CapriReactions.onOpen(app, name)) }, 1200)
+    main.postDelayed({ react("open", app, 0, CapriReactions.onOpen(app, name)) }, 1200)
+  }
+
+  /**
+   * Something she could comment on. The app decides if it's worth it and writes the line (so it isn't a script);
+   * if the app can't be reached she says the ready-made one.
+   */
+  private fun react(event: String, app: CapriReactions.App?, minutes: Int, fallback: String) {
+    if (!wantVisible || fallback.isBlank()) return
+    if (!CapriAppsModule.emitReact(event, app?.name ?: "", app?.kind?.key ?: "", minutes, fallback)) say(fallback)
   }
 }

@@ -31,7 +31,7 @@ interface CapriAppsNative {
   stopEars(): void
   overlayState(state: string, text: string | null, maxMs: number): void
   sleep(ms: number): Promise<void>
-  addListener?(event: 'onOverlayLine' | 'onVoiceDone' | 'onWake', cb: (e: { text: string; id: number }) => void): { remove(): void }
+  addListener?(event: 'onOverlayLine' | 'onVoiceDone' | 'onWake' | 'onReact', cb: (e: any) => void): { remove(): void }
 }
 
 /** Android only. Missing on iOS, on the web and in Expo Go: every call then answers "can't" */
@@ -137,6 +137,19 @@ export function onOverlayLine(cb: (text: string) => void): () => void {
 }
 export const stopOverlay = (): void => safe(() => native?.stopOverlay(), undefined)
 export const setOverlayVisible = (visible: boolean): boolean => safe(() => native?.setOverlayVisible(visible) ?? false, false)
+/** Something she could comment on (an app opened, a long session, a quiet while): the app decides and writes the line */
+export interface ReactEvent {
+  event: 'open' | 'long' | 'idle'
+  app: string
+  kind: string
+  minutes: number
+  fallback: string
+}
+export function onReact(cb: (e: ReactEvent) => void): () => void {
+  const sub = safe(() => native?.addListener?.('onReact', (e) => cb(e as ReactEvent)), undefined)
+  return () => sub?.remove()
+}
+
 export const overlaySay = (line: string): void => safe(() => native?.overlaySay(line), undefined)
 
 /** Her eye while she thinks, her framed face while she talks. She goes back to normal after maxMs at the latest */

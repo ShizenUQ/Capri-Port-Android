@@ -23,7 +23,7 @@ const GREETED_ITEM = 'capri.greeted'
 const MAX_HISTORY = 16
 
 /** Her home on the phone: Capri, what she just said, the chat and the mic */
-export function Home({ onSettings }: { onSettings: () => void }): React.JSX.Element {
+export function Home({ onSettings, onBrain }: { onSettings: () => void; onBrain: () => void }): React.JSX.Element {
   const t = useT()
   const { settings } = useSettings()
   const { width } = useWindowDimensions()
@@ -162,6 +162,9 @@ export function Home({ onSettings }: { onSettings: () => void }): React.JSX.Elem
       tag="online"
       right={
         <View style={styles.barRight}>
+          <Pressable onPress={onBrain} hitSlop={10} accessibilityLabel={t('brainTab_title')}>
+            <BrainIcon />
+          </Pressable>
           <Pressable onPress={onSettings} hitSlop={10} accessibilityLabel={t('set_title')}>
             <GearIcon />
           </Pressable>
@@ -290,6 +293,16 @@ function SendIcon(): React.JSX.Element {
         <Path d="M3 4l18 8-18 8 3-8-3-8zM6 12h8" stroke="#140808" strokeWidth={2.2} fill="none" strokeLinejoin="miter" />
       </Svg>
     </View>
+  )
+}
+
+/** Same line style as the gear */
+function BrainIcon(): React.JSX.Element {
+  return (
+    <Svg width={22} height={22} viewBox="0 0 24 24">
+      <Path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 3 3 3 3 0 0 0 3-2V6a3 3 0 0 0-3-2z" stroke={cp.red} strokeWidth={1.5} fill="none" />
+      <Path d="M15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-3 3 3 3 0 0 1-3-2V6a3 3 0 0 1 3-2z" stroke={cp.red} strokeWidth={1.5} fill="none" />
+    </Svg>
   )
 }
 

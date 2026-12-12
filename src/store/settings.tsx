@@ -24,6 +24,10 @@ export interface Settings {
   wake: boolean
   brain: BrainMode
   cloud: CloudBrain
+  /** She keeps notes about her partner */
+  memory: boolean
+  /** How often she speaks on her own */
+  chatter: 'quiet' | 'normal' | 'chatty'
 }
 
 const SETTINGS_ITEM = 'capri.settings.v1'
@@ -42,6 +46,8 @@ const DEFAULTS: Settings = {
   overlay: false,
   wake: false,
   brain: 'none',
+  memory: true,
+  chatter: 'normal',
   cloud: { preset: 'google', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: '' }
 }
 
