@@ -44,6 +44,7 @@ public final class MainActivity extends Activity {
     private volatile boolean arSupported;
     private volatile boolean visible;
     private static volatile MainActivity current;
+    private static final int WAKE_REQUEST = 10;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -81,6 +82,21 @@ public final class MainActivity extends Activity {
         }
     }
 
+    /** What the ears took down after her name: typed into the chat as if you had, so she answers by voice and bubble */
+    static void heard(String text) {
+        MainActivity page = current;
+        if (page == null || page.web == null || text == null) {
+            BubbleService.waiting(false);
+            return;
+        }
+        String script = "window.CapriHeard ? CapriHeard(" + JSONObject.quote(text) + ") : false";
+        page.runOnUiThread(() -> page.web.evaluateJavascript(script, value -> {
+            if (!"true".equals(value)) {
+                BubbleService.waiting(false);
+            }
+        }));
+    }
+
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
@@ -108,6 +124,7 @@ public final class MainActivity extends Activity {
         web.onResume();
         BubbleService.hide(this);
         ListenService.stop(this);
+        Ears.stop(this);
     }
 
     @Override
@@ -122,6 +139,7 @@ public final class MainActivity extends Activity {
         visible = false;
         if (bubbleWanted() && Settings.canDrawOverlays(this)) {
             BubbleService.show(this);
+            Ears.start(this);
         } else if (!Notify.listening(this) || !ListenService.start(this)) {
             web.onPause();
         }
@@ -138,6 +156,7 @@ public final class MainActivity extends Activity {
     protected void onDestroy() {
         BubbleService.hide(this);
         ListenService.stop(this);
+        Ears.stop(this);
         if (current == this) {
             current = null;
         }
@@ -165,6 +184,12 @@ public final class MainActivity extends Activity {
         if (code == MEDIA_REQUEST && pendingMedia != null) {
             grantMedia(pendingMedia);
             pendingMedia = null;
+        }
+        if (code == WAKE_REQUEST) {
+            if (results.length == 0 || results[0] != PackageManager.PERMISSION_GRANTED) {
+                Ears.want(this, false);
+            }
+            web.evaluateJavascript("window.dispatchEvent(new Event('capri-android'))", null);
         }
         if (code == NOTIFY_REQUEST) {
             web.evaluateJavascript("window.dispatchEvent(new Event('capri-android'))", null);
@@ -468,6 +493,23 @@ public final class MainActivity extends Activity {
                 return;
             }
             runOnUiThread(() -> BubbleService.waiting(on));
+        }
+
+        @android.webkit.JavascriptInterface
+        public String wakeInfo() {
+            return "{\"on\":" + Ears.wanted(MainActivity.this) + ",\"allowed\":" + Ears.allowed(MainActivity.this) + "}";
+        }
+
+        /** Say "Capri" to wake her while she floats. Asks for the microphone the first time. */
+        @android.webkit.JavascriptInterface
+        public String wakeSet(boolean on) {
+            runOnUiThread(() -> {
+                Ears.want(MainActivity.this, on);
+                if (on && !Ears.allowed(MainActivity.this)) {
+                    requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, WAKE_REQUEST);
+                }
+            });
+            return wakeInfo();
         }
 
         @android.webkit.JavascriptInterface

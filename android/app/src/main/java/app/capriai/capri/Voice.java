@@ -32,6 +32,8 @@ final class Voice {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static MediaPlayer player;
     private static int turn;
+    /** She is talking right now: the ears wait, so she doesn't hear herself */
+    static volatile boolean speaking;
 
     interface Done {
         void run(boolean ok, String error);
@@ -87,6 +89,7 @@ final class Voice {
 
     static void stop() {
         turn++;
+        speaking = false;
         MAIN.post(() -> {
             if (player != null) {
                 try {
@@ -221,6 +224,7 @@ final class Voice {
                 .build());
             next.setDataSource(file.getAbsolutePath());
             next.setOnCompletionListener(mp -> {
+                speaking = false;
                 try {
                     mp.release();
                 } catch (Exception ignored) {
@@ -231,11 +235,13 @@ final class Voice {
                 file.delete();
             });
             next.setOnErrorListener((mp, what, extra) -> {
+                speaking = false;
                 file.delete();
                 return false;
             });
             next.prepare();
             player = next;
+            speaking = true;
             next.start();
             if (done != null) {
                 done.run(true, "");

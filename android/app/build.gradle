@@ -47,8 +47,8 @@ android {
         applicationId 'app.capriai.capri'
         minSdk 26
         targetSdk 35
-        versionCode 950
-        versionName '0.9.5-port2'
+        versionCode 960
+        versionName '0.9.6-port3'
     }
 
     buildTypes {
@@ -80,4 +80,7 @@ tasks.named('preBuild') {
 
 dependencies {
     implementation 'com.google.ar:core:1.56.0'
+    // Spots her name offline (the model is fetched by the build, see .github/workflows/android.yml)
+    implementation 'com.alphacephei:vosk-android:0.3.47'
+    implementation 'net.java.dev.jna:jna:5.13.0@aar'
 }

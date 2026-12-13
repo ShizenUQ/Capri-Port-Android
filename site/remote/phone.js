@@ -98,11 +98,54 @@
     paint();
   };
 
+  // What the ears took down after her name (the app calls this): typed in and sent as if you had
+  window.CapriHeard = text => {
+    const field = $('#msg');
+    const form = $('#bar');
+    const send = $('#send');
+    if (!field || !form || !send || typeof text !== 'string' || !text.trim()) return false;
+    field.value = text.trim();
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    // Not connected to a brain yet (no key): the send button stays off, so nothing is sent
+    if (send.disabled) { field.value = ''; field.dispatchEvent(new Event('input', { bubbles: true })); return false; }
+    if (form.requestSubmit) form.requestSubmit();
+    else form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    return true;
+  };
+
+  // SETTINGS > Voice > Say "Capri": the name wakes her while she floats over other apps
+  const mountWake = () => {
+    if (!bridge || !bridge.wakeInfo || $('#phone-wake')) return;
+    const part = $('#phone-voice');
+    if (!part) return;
+    const wake = make('button', 'nbtn wide');
+    wake.id = 'phone-wake';
+    wake.type = 'button';
+    const note = make('p', 'hint');
+    const paint = () => {
+      let info = {};
+      try { info = JSON.parse(bridge.wakeInfo()) || {}; } catch (error) {}
+      wake.setAttribute('aria-pressed', String(!!info.on));
+      wake.textContent = info.on ? 'Say "Capri" to wake her: on' : 'Say "Capri" to wake her: off';
+      note.textContent = info.on && !info.allowed ? 'Allow the microphone, then come back.' : 'Works while she floats over your other apps. Android shows its microphone dot.';
+    };
+    wake.addEventListener('click', () => {
+      let info = {};
+      try { info = JSON.parse(bridge.wakeInfo()) || {}; } catch (error) {}
+      try { bridge.wakeSet(!info.on); } catch (error) {}
+      paint();
+    });
+    window.addEventListener('capri-android', paint);
+    part.insertBefore(wake, part.querySelector('.phone-voice-row'));
+    part.insertBefore(note, part.querySelector('.phone-voice-row'));
+    paint();
+  };
+
   let queued = false;
   const tidy = () => {
     if (queued) return;
     queued = true;
-    requestAnimationFrame(() => { queued = false; wording(); hidePc(); mountVoice(); });
+    requestAnimationFrame(() => { queued = false; wording(); hidePc(); mountVoice(); mountWake(); });
   };
   new MutationObserver(tidy).observe(document.body, { childList: true, subtree: true });
   tidy();
