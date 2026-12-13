@@ -171,7 +171,7 @@ export const stopOverlay = (): void => safe(() => native?.stopOverlay(), undefin
 export const setOverlayVisible = (visible: boolean): boolean => safe(() => native?.setOverlayVisible(visible) ?? false, false)
 /** Something she could comment on (an app opened, a long session, a quiet while): the app decides and writes the line */
 export interface ReactEvent {
-  event: 'open' | 'long' | 'idle'
+  event: 'open' | 'long' | 'idle' | 'pet' | 'scared' | 'relief' | 'drop'
   app: string
   kind: string
   minutes: number

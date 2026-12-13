@@ -113,6 +113,8 @@ class CapriOverlayService : Service() {
   private var petStart = 0L
   private var petFx = false
   private var petVoiceSeen = false
+  /** Her first line has started: until then the scare waits (the AI is still writing it) */
+  private var petSaid = false
   private var closeUp: CapriCloseUp? = null
   private var bubble: CapriBubble? = null
   /** The ✕ at the bottom while she's dragged: dropped on it, she closes */
@@ -439,6 +441,8 @@ class CapriOverlayService : Service() {
   private fun placeBubble() {
     val text = bubble ?: return
     if (text.visibility != View.VISIBLE) return
+    // As wide as her frame and a bit: enough for a phone
+    text.limit = (size * 1.5f).toInt()
     text.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
     val w = text.measuredWidth
     val h = text.measuredHeight
@@ -548,6 +552,15 @@ class CapriOverlayService : Service() {
       if (changed) placeBubble()
       text.invalidate()
     }
+  }
+
+  /**
+   * Her reaction to being touched: the app's AI writes it fresh each time (never the same twice).
+   * The ready-made line is only said when the app can't be reached.
+   */
+  private fun askLine(event: String, fallback: String) {
+    if (!wantVisible) return
+    if (!CapriAppsModule.emitReact(event, "", "", 0, fallback)) say(fallback)
   }
 
   /** The app's side of it, when no voice file is playing. maxMs: she goes back to normal by then */
@@ -708,8 +721,9 @@ class CapriOverlayService : Service() {
     }
     refresh()
     petStart = SystemClock.uptimeMillis()
+    petSaid = false
     startPetFx()
-    say(CapriReactions.pet())
+    askLine("pet", CapriReactions.pet())
     main.postDelayed(scare, SCARE_AFTER_MS)
   }
 
@@ -775,7 +789,7 @@ class CapriOverlayService : Service() {
     if (petting) {
       val waited = SystemClock.uptimeMillis() - petStart
       if (CapriVoice.busy) petVoiceSeen = true
-      val unfinished = told != "rest" || CapriVoice.busy || (voice && !petVoiceSeen && waited < 4500L)
+      val unfinished = told != "rest" || CapriVoice.busy || (!petSaid && waited < 4800L) || (voice && !petVoiceSeen && waited < 4500L)
       if (unfinished && waited < 7000L) {
         main.postDelayed(scare, 250L)
         return
@@ -788,7 +802,7 @@ class CapriOverlayService : Service() {
     hand?.visibility = View.GONE
     // Cuts off what she was saying while petted
     CapriVoice.stop()
-    say(CapriReactions.scared(name))
+    askLine("scared", CapriReactions.scared(name))
     refresh()
     val scareAt = SystemClock.uptimeMillis()
     main.postDelayed(object : Runnable {
@@ -802,7 +816,7 @@ class CapriOverlayService : Service() {
         restUntil = SystemClock.uptimeMillis() + 4000
         refresh()
         // "Phew... never grab me like that again"
-        say(CapriReactions.relief(name))
+        askLine("relief", CapriReactions.relief(name))
       }
     }, 4500)
   }
@@ -857,13 +871,7 @@ class CapriOverlayService : Service() {
             }
           }
           MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-            // Let go before the scare: the desktop's text-only pout
-            val pouts = petting && !scared && !dragging
             letGo()
-            if (pouts) {
-              CapriVoice.stop()
-              setVoiceState("talk", CapriReactions.text("pout", "Don't mess up my cyberware, choomba!"), 2500)
-            }
             // Put somewhere: she stays there a while
             restUntil = SystemClock.uptimeMillis() + 10_000
             if (behaviour == Behaviour.WALKING) {
@@ -884,7 +892,7 @@ class CapriOverlayService : Service() {
               }
               setMood("standing")
               refresh()
-              say(CapriReactions.drop(name))
+              askLine("drop", CapriReactions.drop(name))
             }
           }
         }
@@ -929,6 +937,7 @@ class CapriOverlayService : Service() {
     if (line.isBlank()) return
     main.post {
       if (!wantVisible || root == null || CapriVoice.busy || CapriEars.listening) return@post
+      petSaid = true
       lastLineAt = System.currentTimeMillis()
       val ms = (2500L + line.length * 60L).coerceAtMost(9000L)
       // With her voice on, the app makes the audio; the voice player then drives her face and the box

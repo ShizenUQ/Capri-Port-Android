@@ -13,6 +13,48 @@ const CHANCE: Record<string, number> = { game: 0.7, video: 0.25, scroll: 0.25, m
 let lastAt = 0
 const said: string[] = []
 
+/** Her reactions to being touched: always written fresh by the AI, never skipped, never the same twice */
+const TOUCH: Record<string, { what: string; timeout: number }> = {
+  pet: { what: 'Your partner is petting your head with a finger on the phone screen. You are flustered, a bit annoyed and embarrassed, but not really angry.', timeout: 4000 },
+  scared: { what: 'They keep going and going. You panic, loud and dramatic, glitching out.', timeout: 4000 },
+  relief: { what: 'They finally stopped. You calm down, still shaken, a little sulky.', timeout: 5500 },
+  drop: { what: 'They dragged you across the screen and put you down somewhere else.', timeout: 5500 }
+}
+const touchSaid: Record<string, string[]> = {}
+
+async function touchLine(e: ReactEvent): Promise<string | null> {
+  const s = settingsNow()
+  const kind = TOUCH[e.event]
+  const mine = (touchSaid[e.event] ||= [])
+  const keep = (line: string): string => {
+    mine.push(line)
+    if (mine.length > 12) mine.shift()
+    return line
+  }
+  if (activeBrain() === 'none') return e.fallback || null
+  try {
+    const ask = complete(
+      [
+        {
+          role: 'system',
+          content: `${CAPRI_STYLE}${memoryPrompt()}\n\nYou are speaking out loud from a floating overlay on your partner's phone. LANGUAGE: ${LANG_ENGLISH[s.lang]}. Never repeat yourself: every line is new, with a different wording, a different angle and a different joke.`
+        },
+        {
+          role: 'user',
+          content: `MOMENT (not a message from them): ${kind.what}\nLocal time: ${new Date().toLocaleString()}.\nLines you already said for this exact moment (never reuse their words or their idea): ${mine.join(' | ') || 'none'}\nReply with ONE JSON object {"say":"..."}: one short line, at most 12 words, in your own voice, reacting to exactly this.`
+        }
+      ],
+      true
+    )
+    const raw = await Promise.race([ask, new Promise<string>((_, reject) => setTimeout(() => reject(new Error('slow')), kind.timeout))])
+    const line = parseSay(raw)
+    return line ? keep(line) : e.fallback || null
+  } catch (err) {
+    console.warn('[react] touch line fell back', err instanceof Error ? err.message : err)
+    return e.fallback || null
+  }
+}
+
 function describe(e: ReactEvent): string {
   if (e.event === 'long') return `They have been in ${e.app} (${e.kind}) for ${e.minutes} minutes straight.`
   if (e.event === 'idle') return 'Nothing has happened for a while. You feel like saying something small, or not.'
@@ -35,6 +77,7 @@ function parseSay(raw: string): string {
 
 /** What she says about it, or null when it's not worth a word */
 export async function reactTo(e: ReactEvent): Promise<string | null> {
+  if (TOUCH[e.event]) return touchLine(e)
   const s = settingsNow()
   const now = Date.now()
   if (now - lastAt < GAP_MIN[s.chatter] * 60_000) return null

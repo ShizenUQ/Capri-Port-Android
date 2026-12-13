@@ -7,14 +7,14 @@ import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { useFonts } from 'expo-font'
 import { Rajdhani_500Medium, Rajdhani_600SemiBold, Rajdhani_700Bold } from '@expo-google-fonts/rajdhani'
 import { ShareTechMono_400Regular } from '@expo-google-fonts/share-tech-mono'
-import { chatLog, loadChat } from './src/store/chatLog'
-import { reactTo } from './src/brain/react'
+import { loadChat } from './src/store/chatLog'
+import './src/brain/background'
 import { loadMemory } from './src/brain/memory'
 import { loadPool, refreshPool } from './src/brain/linePool'
 import { startVision } from './src/brain/vision'
 import { BrainScreen } from './src/screens/BrainScreen'
-import { canDrawOverlays, onOverlayLine, onReact, overlaySay, overlaySupported, startEars, startOverlay, stopEars, stopOverlay } from './modules/capri-apps'
-import { loadVoice, speakLine } from './src/voice/voice'
+import { canDrawOverlays, overlaySupported, startEars, startOverlay, stopEars, stopOverlay } from './modules/capri-apps'
+import { loadVoice } from './src/voice/voice'
 import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition'
 import { LANG_LOCALES } from './src/i18n'
 import { overlayLines } from './src/capri/overlayLines'
@@ -59,21 +59,8 @@ function Root(): React.JSX.Element {
     }
     sync(AppState.currentState ?? 'active')
     const sub = AppState.addEventListener('change', sync)
-    // What she says while floating, in her real voice
-    const offLine = onOverlayLine((text) => {
-      chatLog.add('her', text)
-      if (settingsNow().voice) void speakLine(text, settings.lang)
-    })
-    // Something she could comment on: the brain decides if it's worth it and writes the line
-    const offReact = onReact((e) => {
-      void reactTo(e).then((line) => {
-        if (line) overlaySay(line)
-      })
-    })
     return () => {
       sub.remove()
-      offLine()
-      offReact()
     }
   }, [ready, settings.overlay, settings.setupDone, settings.lang, settings.name, settings.voice])
 

@@ -17,6 +17,7 @@ import { chatLog, loadHistory, saveHistory, type LogLine } from '../store/chatLo
 import { cp, fonts } from '../theme'
 import { CpFrame, CpInput, CpLabel } from '../ui/Cp'
 import { Screen } from '../ui/Screen'
+import { setHomeActive } from '../brain/background'
 import { speakLine as speak, stopVoice as stopSpeaking } from '../voice/voice'
 import { useMic } from '../voice/useMic'
 
@@ -95,16 +96,18 @@ export function Home({ onSettings, onBrain }: { onSettings: () => void; onBrain:
     [settings.voice, settings.lang]
   )
 
-  // Hello once per launch; the very first time she introduces herself
+  // The very first time she introduces herself; after that she says nothing when you come back
   useEffect(() => {
+    setHomeActive(true)
     let cancelled = false
     void AsyncStorage.getItem(GREETED_ITEM).then((seen) => {
-      if (cancelled) return
-      void sayLine(t(seen ? 'hello_back' : 'hello_first', { name: nameVar }), 'standing')
-      if (!seen) void AsyncStorage.setItem(GREETED_ITEM, '1')
+      if (cancelled || seen) return
+      void sayLine(t('hello_first', { name: nameVar }), 'standing')
+      void AsyncStorage.setItem(GREETED_ITEM, '1')
     })
     return () => {
       cancelled = true
+      setHomeActive(false)
       stopSpeaking()
     }
   }, [])

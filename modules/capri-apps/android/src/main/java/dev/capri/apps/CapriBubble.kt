@@ -53,13 +53,16 @@ class CapriBubble(context: Context) : View(context) {
     isFakeBoldText = bold
   }
 
-  private val youPaint = paint(10f, 0xFF8F9BB3.toInt())
-  private val namePaint = paint(11f, 0xFFFCEE0A.toInt(), true)
-  private val tagPaint = paint(9f, CYAN)
-  private val bodyPaint = paint(11f, 0xFFF8FAFC.toInt())
-  private val headPaint = paint(10f, CYAN, true)
-  private val heardPaint = paint(11f, 0xFFFFFFFF.toInt())
-  private val heardYou = paint(11f, 0xFFFCEE0A.toInt(), true)
+  private val youPaint = paint(8.5f, 0xFF8F9BB3.toInt())
+  private val namePaint = paint(9.5f, 0xFFFCEE0A.toInt(), true)
+  private val tagPaint = paint(8f, CYAN)
+  private val bodyPaint = paint(9.5f, 0xFFF8FAFC.toInt())
+  private val headPaint = paint(8.5f, CYAN, true)
+  private val heardPaint = paint(9.5f, 0xFFFFFFFF.toInt())
+  private val heardYou = paint(9.5f, 0xFFFCEE0A.toInt(), true)
+
+  /** The widest the box may be, in pixels: set from her size so it suits the phone. 0 = no limit */
+  var limit = 0
   private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND }
   private val bars = floatArrayOf(0.6f, 1.1f, 1.5f, 0.9f, 1.3f, 0.7f)
   private val GLOW = 7 * d
@@ -113,23 +116,24 @@ class CapriBubble(context: Context) : View(context) {
   }
 
   override fun onMeasure(widthSpec: Int, heightSpec: Int) {
-    val maxW = (260 * d).toInt().coerceAtMost((resources.displayMetrics.widthPixels - 8 * d - 2 * GLOW).toInt())
-    val padL = (23 * d).toInt()      // 2 border + 10 padding + 3 red line + 8
-    val padR = (14 * d).toInt()
+    val screenMax = (resources.displayMetrics.widthPixels - 8 * d - 2 * GLOW).toInt()
+    val maxW = (if (limit > 0) limit else (200 * d).toInt()).coerceAtMost(screenMax)
+    val padL = (19 * d).toInt()      // border, red line and a little air
+    val padR = (10 * d).toInt()
     val maxInner = maxW - padL - padR
     val rows = ArrayList<Pair<StaticLayout, Float>>()
-    var y = 8 * d
+    var y = 6 * d
     var widest = 0f
     heardLayout = null
     if (listening) {
       headerY = y
-      y += 15 * d
-      val said = if (heard.isNotBlank()) "\u201C$heard\u201D" else "Listening... your words will appear here..."
+      y += 13 * d
+      val said = if (heard.isNotBlank()) "\u201C$heard\u201D" else "..."
       val text = "> you: $said"
       heardLayout = layout(text, heardPaint, maxInner - (12 * d).toInt(), 3)
       heardTop = y
-      widest = maxOf(widest, 210 * d)
-      y += heardLayout!!.height + 10 * d
+      widest = maxOf(widest, 150 * d)
+      y += heardLayout!!.height + 8 * d
       for (i in 0 until heardLayout!!.lineCount) widest = maxOf(widest, heardLayout!!.getLineWidth(i) + 12 * d)
     } else {
       fun add(text: String, p: TextPaint, lines: Int) {
@@ -143,9 +147,9 @@ class CapriBubble(context: Context) : View(context) {
       if (body.isNotEmpty()) add("$body \u258C", bodyPaint, 7)
     }
     layouts = rows
-    val inner = (widest + 8 * d).toInt().coerceIn((120 * d).toInt(), maxInner)
+    val inner = (widest + 6 * d).toInt().coerceIn((90 * d).toInt(), maxInner)
     val w = inner + padL + padR
-    setMeasuredDimension((w + 2 * GLOW).toInt(), (y + 7 * d + TAIL * d + 2 * GLOW).toInt())
+    setMeasuredDimension((w + 2 * GLOW).toInt(), (y + 5 * d + TAIL * d + 2 * GLOW).toInt())
   }
 
   private fun chamfer(l: Float, t: Float, r: Float, b: Float, cut: Float) = Path().apply {
@@ -178,7 +182,7 @@ class CapriBubble(context: Context) : View(context) {
     canvas.drawPath(chamfer(l + 2 * d, top + 2 * d, w - 2 * d, bottom - 2 * d, 16 * d), fill)
 
     // The red line on the left, with its soft red glow
-    val redX = l + 12 * d
+    val redX = l + 9 * d
     fill.color = 0x33FF003C
     canvas.drawRect(redX - 3 * d, top + 8 * d, redX + 3 * d, bottom - 8 * d, fill)
     fill.color = 0xFFFF003C.toInt()
@@ -198,7 +202,7 @@ class CapriBubble(context: Context) : View(context) {
     canvas.drawPath(tail, line)
 
     val now = SystemClock.uptimeMillis()
-    val textX = l + 23 * d
+    val textX = l + 19 * d
     val caretOn = (now / 450) % 2 == 0L
 
     if (listening) {
@@ -214,12 +218,12 @@ class CapriBubble(context: Context) : View(context) {
       StaticLayout.Builder.obtain("[RECORDING // LISTENING...]", 0, 27, headPaint, (w - textX - 14 * d).toInt()).build().draw(canvas)
       canvas.restore()
       // The six level bars, right
-      val barsRight = w - 14 * d
+      val barsRight = w - 10 * d
       for ((i, f) in bars.withIndex()) {
-        val h = maxOf(2f, minOf(13f, level / 100f * 13f * f)) * d
+        val h = maxOf(2f, minOf(10f, level / 100f * 10f * f)) * d
         fill.color = CYAN
-        val bx = barsRight - (bars.size - i) * 5 * d
-        canvas.drawRect(bx, rowTop + 14 * d - h, bx + 3 * d, rowTop + 14 * d, fill)
+        val bx = barsRight - (bars.size - i) * 4 * d
+        canvas.drawRect(bx, rowTop + 11 * d - h, bx + 2.5f * d, rowTop + 11 * d, fill)
       }
       // The "> you:" strip
       heardLayout?.let { hl ->
