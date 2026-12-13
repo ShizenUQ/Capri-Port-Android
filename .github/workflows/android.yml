@@ -11,34 +11,25 @@ permissions:
 jobs:
   apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - run: npm ci
-      # The offline speech model that spots "Hey Capri" (about 40 MB, Apache-2.0)
-      - name: Get the wake word model
-        run: |
-          curl -fL --retry 3 -o model.zip https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
-          unzip -q model.zip
-          mkdir -p modules/capri-apps/android/src/main/assets
-          mv vosk-model-small-en-us-0.15 modules/capri-apps/android/src/main/assets/model-en
-          rm model.zip
-      - run: npx expo prebuild -p android --no-install
-        env:
-          CI: '1'
-      - name: Build the 32-bit APK
+        with:
+          gradle-version: '8.9'
+      # Keeps the same signing key between builds, so a new APK installs over the old one.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: capri-debug-keystore-v1
+      - name: Build the debug APK
         working-directory: android
-        run: ./gradlew --no-daemon assembleRelease -PreactNativeArchitectures=armeabi-v7a
+        run: gradle --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: Capri-android
-          path: android/app/build/outputs/apk/release/app-release.apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
