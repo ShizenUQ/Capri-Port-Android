@@ -518,11 +518,12 @@ class CapriOverlayService : Service() {
     var you: String? = null
     var tag: String? = null
     var body: String? = null
+    var listen = false
     when {
       !wantVisible || dragging -> {}
       CapriEars.listening -> {
-        tag = "RECORDING // LISTENING..."
-        body = "> you: ${CapriEars.partial}"
+        body = ""
+        listen = true
       }
       CapriVoice.speaking -> {
         you = CapriVoice.prompt
@@ -537,9 +538,10 @@ class CapriOverlayService : Service() {
     }
     val show = body != null
     var changed = false
-    if (show) changed = text.set(you, tag, body ?: "")
+    if (show) changed = if (listen) text.setListening(true, CapriEars.partial, CapriEars.level) else text.set(you, tag, body ?: "")
     if (show != (text.visibility == View.VISIBLE)) {
       text.visibility = if (show) View.VISIBLE else View.GONE
+      if (show) text.appear()
       changed = true
     }
     if (show) {
@@ -649,15 +651,11 @@ class CapriOverlayService : Service() {
         10_000L + Random.nextLong(8000)
       }
       Behaviour.STILL -> {
-        val happy = Random.nextInt(100) < if (audio.isMusicActive) 35 else 8
-        setMood(if (!happy && Random.nextInt(8) == 0) "curious" else "standing")
-        // Her happy clip is a full-screen spinning face that looked like a glitch in her small square: she talks instead
-        if (happy) say(CapriReactions.idle())
+        setMood(if (Random.nextInt(8) == 0) "curious" else "standing")
         9000L + Random.nextLong(7000)
       }
       Behaviour.SITTING -> {
         setMood(if (Random.nextBoolean()) "idle_front" else "idle")
-        if (System.currentTimeMillis() - lastLineAt > 60_000L) say(CapriReactions.sit(name))
         30_000L
       }
     }
@@ -678,7 +676,6 @@ class CapriOverlayService : Service() {
       wantVisible = visible
       applyVisibility()
       // Out of the app: she says hi now and then
-      if (visible && Random.nextInt(3) == 0) main.postDelayed({ say(CapriReactions.hello(name)) }, 900)
     }
   }
 
@@ -969,40 +966,8 @@ class CapriOverlayService : Service() {
     if (pkg != null && pkg != frontPkg) {
       frontPkg = pkg
       frontSince = now
-      nextNagAt = now + NAG_EVERY_MS
-      if (pkg != packageName) onAppOpened(pkg, now)
     }
-    // A long time on the same scroll, video or game app
-    if (wantVisible && frontPkg.isNotEmpty() && frontPkg != packageName && now >= nextNagAt) {
-      val app = CapriReactions.classify(packageManager, frontPkg)
-      nextNagAt = now + NAG_EVERY_MS
-      if (app != null && app.kind != CapriReactions.Kind.CHAT && app.kind != CapriReactions.Kind.MUSIC && app.kind != CapriReactions.Kind.OTHER) {
-        val minutes = ((now - frontSince) / 60000L).toInt()
-        react("long", app, minutes, CapriReactions.longTime(app, minutes, name))
-      }
-    }
-    // Quiet for a long while: something small, rarely
-    if (wantVisible && now - lastLineAt > 8 * 60_000L && now - lastIdleLineAt > 8 * 60_000L && Random.nextInt(4) == 0) {
-      lastIdleLineAt = now
-      react("idle", null, 0, CapriReactions.idle())
-    }
-  }
-
-  private fun onAppOpened(pkg: String, now: Long) {
-    if (!wantVisible) return
-    val app = CapriReactions.classify(packageManager, pkg) ?: return
-    // Not every time: once per app every 10 minutes, and never two lines back to back
-    if (now - (lastLineFor[pkg] ?: 0L) < 10 * 60_000L || now - lastLineAt < 45_000L) return
-    lastLineFor[pkg] = now
-    main.postDelayed({ react("open", app, 0, CapriReactions.onOpen(app, name)) }, 1200)
-  }
-
-  /**
-   * Something she could comment on. The app decides if it's worth it and writes the line (so it isn't a script);
-   * if the app can't be reached she says the ready-made one.
-   */
-  private fun react(event: String, app: CapriReactions.App?, minutes: Int, fallback: String) {
-    if (!wantVisible || fallback.isBlank()) return
-    if (!CapriAppsModule.emitReact(event, app?.name ?: "", app?.kind?.key ?: "", minutes, fallback)) say(fallback)
+    // She no longer comments on her own about what you do: she speaks when you talk to her, touch her,
+    // or when you turned on the screen watch. Nothing here costs tokens.
   }
 }

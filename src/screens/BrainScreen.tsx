@@ -4,12 +4,26 @@ import { eyesPaused, eyesRunning, hasUsageAccess, onEyesState, openUsageSettings
 import { looksToday, subscribeLooks } from '../brain/vision'
 import { useSettings } from '../store/settings'
 import { useT } from '../i18n'
-import { addFact, clearMemory, loadMemory, memoryNow, removeFact, subscribeMemory, type Fact } from '../brain/memory'
+import { addFact, clearMemory, loadMemory, memoryNow, MEMORY_MAX, removeFact, subscribeMemory, type Fact } from '../brain/memory'
 import { cp, fonts } from '../theme'
 import { CpBody, CpButton, CpFrame, CpInput, CpLabel, CpOption, PageHead } from '../ui/Cp'
 import { Screen } from '../ui/Screen'
 
 /** Her brain: what she remembers, and how talkative she is */
+const SOURCE = {
+  told: 'brainTab_srcTold',
+  learned: 'brainTab_srcLearned',
+  seen: 'brainTab_srcSeen',
+  added: 'brainTab_srcAdded',
+  old: 'brainTab_srcOld'
+} as const
+
+const when = (at: number): string => {
+  const d = new Date(at)
+  const p = (n: number): string => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
 export function BrainScreen({ onClose }: { onClose: () => void }): React.JSX.Element {
   const t = useT()
   const { settings, update } = useSettings()
@@ -127,9 +141,19 @@ export function BrainScreen({ onClose }: { onClose: () => void }): React.JSX.Ele
           <CpInput value={draft} onChangeText={setDraft} onSubmitEditing={add} placeholder={t('brainTab_addPh')} returnKeyType="done" />
           <CpButton small label={t('brainTab_add')} onPress={add} disabled={draft.trim().length < 3} />
           {facts.length === 0 && <CpBody style={styles.note}>{t('brainTab_empty')}</CpBody>}
+          {facts.length > 0 && (
+            <CpBody style={styles.note}>
+              {t('brainTab_count').replace('{n}', String(facts.length)).replace('{max}', String(MEMORY_MAX))}
+              {' · '}
+              {t('brainTab_last').replace('{when}', when(facts[facts.length - 1].at))}
+            </CpBody>
+          )}
           {[...facts].reverse().map((f) => (
             <CpFrame key={f.id} style={styles.fact}>
-              <Text style={styles.factText}>{f.text}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.factText}>{f.text}</Text>
+                <Text style={styles.factMeta}>{`${t(SOURCE[f.src ?? 'old'])} · ${when(f.at)}`}</Text>
+              </View>
               <CpButton small ghost label={t('brainTab_forget')} onPress={() => removeFact(f.id)} />
             </CpFrame>
           ))}
@@ -146,5 +170,6 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: 8 },
   note: { fontFamily: fonts.uiMedium, fontSize: 13, color: cp.muted, lineHeight: 17 },
   fact: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, paddingHorizontal: 14 },
-  factText: { flex: 1, fontFamily: fonts.uiMedium, fontSize: 15, color: cp.text }
+  factText: { fontFamily: fonts.uiMedium, fontSize: 15, color: cp.text },
+  factMeta: { fontFamily: fonts.uiMedium, fontSize: 11, color: cp.muted, marginTop: 2 }
 })

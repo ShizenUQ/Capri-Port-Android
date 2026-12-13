@@ -8,10 +8,14 @@ export interface Fact {
   id: string
   text: string
   at: number
+  /** Where it came from: you told her, she learned it from chat, she saw it on screen, or you added it by hand */
+  src?: 'told' | 'learned' | 'seen' | 'added'
 }
 
+export const MEMORY_MAX = 60
+
 const ITEM = 'capri.memory.v1'
-const MAX_FACTS = 60
+const MAX_FACTS = MEMORY_MAX
 
 let facts: Fact[] = []
 const subs = new Set<() => void>()
@@ -42,11 +46,11 @@ export function subscribeMemory(cb: () => void): () => void {
 
 const norm = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim()
 
-export function addFact(text: string): boolean {
+export function addFact(text: string, src: Fact['src'] = 'added'): boolean {
   const clean = text.replace(/\s+/g, ' ').trim().slice(0, 140)
   if (clean.length < 3) return false
   if (facts.some((f) => norm(f.text) === norm(clean))) return false
-  facts = [...facts, { id: `${Date.now()}${Math.floor(Math.random() * 1000)}`, text: clean, at: Date.now() }].slice(-MAX_FACTS)
+  facts = [...facts, { id: `${Date.now()}${Math.floor(Math.random() * 1000)}`, text: clean, at: Date.now(), src }].slice(-MAX_FACTS)
   changed()
   return true
 }
@@ -118,7 +122,7 @@ async function learn(): Promise<void> {
     if (start < 0 || end <= start) return
     const out = JSON.parse(raw.slice(start, end + 1)) as { add?: unknown; remove?: unknown }
     if (Array.isArray(out.remove)) for (const r of out.remove.slice(0, 3)) if (typeof r === 'string') forgetMatching(r)
-    if (Array.isArray(out.add)) for (const a of out.add.slice(0, 3)) if (typeof a === 'string') addFact(a)
+    if (Array.isArray(out.add)) for (const a of out.add.slice(0, 3)) if (typeof a === 'string') addFact(a, 'learned')
   } catch (err) {
     console.warn('[memory] could not learn', err instanceof Error ? err.message : err)
   } finally {

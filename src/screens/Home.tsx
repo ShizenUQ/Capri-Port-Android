@@ -145,7 +145,7 @@ export function Home({ onSettings, onBrain }: { onSettings: () => void; onBrain:
   const sendRef = useRef(send)
   sendRef.current = send
   // With her eyes on, a picture of the screen goes with what you said: "what does this mean?" just works
-  useEffect(() => onWake((heard) => void lookNow().then((screen) => sendRef.current(heard, screen))), [])
+  useEffect(() => onWake((heard) => void lookNow().then((screen) => sendRef.current(heard, screen), () => sendRef.current(heard))), [])
 
   // "Try" in Help: what it suggested is said as soon as the chat is back
   useEffect(() => {

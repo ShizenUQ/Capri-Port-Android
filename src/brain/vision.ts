@@ -121,7 +121,7 @@ async function look(e: EyesTick): Promise<void> {
     const out = parse(raw)
     if (!out) return
     if (out.notes) notes = { pkg: e.pkg, text: out.notes, at: Date.now() }
-    if (out.remember && s.memory) addFact(out.remember)
+    if (out.remember && s.memory) addFact(out.remember, 'seen')
     const now = Date.now()
     if (out.say && out.importance >= 7 && now - lastSpoke > GAP_MS[s.chatter]) {
       lastSpoke = now

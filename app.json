@@ -3,7 +3,7 @@
     "name": "Capri",
     "slug": "capri-mobile",
     "scheme": "capri",
-    "version": "1.5.1",
+    "version": "1.5.4",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -28,7 +28,7 @@
         "com.android.alarm.permission.SET_ALARM"
       ],
       "predictiveBackGestureEnabled": false,
-      "versionCode": 151,
+      "versionCode": 154,
       "blockedPermissions": [
         "android.permission.USE_BIOMETRIC",
         "android.permission.USE_FINGERPRINT",

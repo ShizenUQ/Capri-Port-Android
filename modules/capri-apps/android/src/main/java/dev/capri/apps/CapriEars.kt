@@ -28,7 +28,7 @@ import org.vosk.Recognizer
 import java.io.File
 
 /**
- * "Hey Capri", hands free. The wake words are spotted on the phone itself (Vosk, no internet, nothing
+ * Say "Capri", hands free. The wake words are spotted on the phone itself (Vosk, no internet, nothing
  * recorded or sent). Once heard, the phone's speech recognition takes the one sentence that follows.
  * Android shows a notification and its microphone dot the whole time.
  */
@@ -40,11 +40,16 @@ class CapriEars : Service() {
     private const val ACTION_STOP = "dev.capri.apps.ears.STOP"
     private const val RATE = 16000
     private const val ASSETS = "model-en"
+    /** Nothing heard for this long and she drops it */
+    private const val SILENCE_MS = 3000L
 
-    /** Taking down the sentence after "Hey Capri" */
+    /** Taking down the sentence after her name */
     @Volatile var listening = false
       private set
     @Volatile var partial = ""
+      private set
+    /** How loud you are right now, 0 to 100, for the level bars */
+    @Volatile var level = 0
       private set
     @Volatile var running = false
       private set
@@ -104,13 +109,13 @@ class CapriEars : Service() {
   private fun goForeground() {
     val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm.getNotificationChannel(CHANNEL) == null) {
-      nm.createNotificationChannel(NotificationChannel(CHANNEL, "Hey Capri", NotificationManager.IMPORTANCE_LOW))
+      nm.createNotificationChannel(NotificationChannel(CHANNEL, "Capri", NotificationManager.IMPORTANCE_LOW))
     }
     val stop = PendingIntent.getService(this, 3, Intent(this, CapriEars::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
     val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(this)
     val notification = builder
       .setSmallIcon(applicationInfo.icon)
-      .setContentTitle("Hey Capri")
+      .setContentTitle("Capri")
       .setContentText(CapriReactions.text("earsText", "Listening for her name"))
       .setOngoing(true)
       .addAction(Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, applicationInfo.icon), CapriReactions.text("earsStop", "Stop listening"), stop).build())
@@ -155,7 +160,7 @@ class CapriEars : Service() {
       var heard = false
       try {
         model = Model(model())
-        spotter = Recognizer(model, RATE.toFloat(), "[\"hey capri\", \"[unk]\"]")
+        spotter = Recognizer(model, RATE.toFloat(), "[\"capri\", \"[unk]\"]")
         val least = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         record = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(least, RATE))
         record.startRecording()
@@ -175,7 +180,7 @@ class CapriEars : Service() {
           }
           val said = if (spotter.acceptWaveForm(buffer, read)) JSONObject(spotter.result).optString("text")
           else JSONObject(spotter.partialResult).optString("partial")
-          if (said.contains("hey capri")) {
+          if (said.contains("capri")) {
             heard = true
             break
           }
@@ -205,6 +210,7 @@ class CapriEars : Service() {
     }
     listening = true
     partial = ""
+    level = 0
     CapriVoice.stop()
     CapriOverlayService.instance?.refresh()
     val ears = SpeechRecognizer.createSpeechRecognizer(this)
@@ -220,15 +226,35 @@ class CapriEars : Service() {
       // The mic needs a moment to be free again
       main.postDelayed({ if (running && thread == null && !listening) listenForName() }, 600)
     }
+    val startedAt = SystemClock.uptimeMillis()
+    var lastChange = startedAt
+    var lastSeen = ""
+    // What she has so far: an error or a timeout after you spoke must not throw your words away
+    fun best(results: Bundle?): String? =
+      results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() } ?: partial.takeIf { it.isNotBlank() }
     ears.setRecognitionListener(object : RecognitionListener {
       override fun onPartialResults(results: Bundle?) {
-        partial = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: partial
+        val now = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: return
+        partial = now
+        if (now != lastSeen) {
+          lastSeen = now
+          lastChange = SystemClock.uptimeMillis()
+          CapriOverlayService.instance?.refresh()
+        }
       }
-      override fun onResults(results: Bundle?) = finish(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull())
-      override fun onError(error: Int) = finish(null)
-      override fun onReadyForSpeech(params: Bundle?) {}
-      override fun onBeginningOfSpeech() {}
-      override fun onRmsChanged(rmsdB: Float) {}
+      override fun onResults(results: Bundle?) = finish(best(results))
+      override fun onError(error: Int) = finish(best(null))
+      override fun onReadyForSpeech(params: Bundle?) {
+        // The 3 seconds start when she is really listening
+        lastChange = SystemClock.uptimeMillis()
+      }
+      override fun onBeginningOfSpeech() {
+        lastChange = SystemClock.uptimeMillis()
+      }
+      override fun onRmsChanged(rmsdB: Float) {
+        // About -2 (quiet) to 10 (loud) on most phones
+        level = (((rmsdB + 2f) / 12f) * 100f).toInt().coerceIn(0, 100)
+      }
       override fun onBufferReceived(buffer: ByteArray?) {}
       override fun onEndOfSpeech() {}
       override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -238,11 +264,24 @@ class CapriEars : Service() {
         .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
         .putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
         .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-        .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
-        .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 700L)
+        .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+        .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
         .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
     )
-    // A recognizer that never answers mustn't leave her deaf
-    main.postDelayed({ finish(null) }, 15_000)
+    // The watch: 3 seconds of nothing heard and she drops it; words and then quiet, she answers with what she has
+    val watch = object : Runnable {
+      override fun run() {
+        if (recognizer !== ears) return
+        val now = SystemClock.uptimeMillis()
+        val quiet = now - lastChange
+        when {
+          partial.isBlank() && quiet >= SILENCE_MS -> finish(null)
+          partial.isNotBlank() && quiet >= SILENCE_MS -> finish(partial)
+          now - startedAt >= 20_000 -> finish(partial.takeIf { it.isNotBlank() })
+          else -> main.postDelayed(this, 250)
+        }
+      }
+    }
+    main.postDelayed(watch, 250)
   }
 }

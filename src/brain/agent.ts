@@ -90,7 +90,7 @@ function memoryCommand(text: string, lang: Lang): string | null {
   const forget = new RegExp(`${lead}(?:forget|olvida)(?:\\s+about|\\s+that|\\s+que)?\\s+(.{2,})$`, 'i').exec(text)
   if (!remember && !forget) return null
   if (!settingsNow().memory) return tr(lang, 'mem_off')
-  if (remember) return addFact(remember[1].replace(/[.!?]+$/, '')) ? tr(lang, 'mem_saved') : tr(lang, 'mem_known')
+  if (remember) return addFact(remember[1].replace(/[.!?]+$/, ''), 'told') ? tr(lang, 'mem_saved') : tr(lang, 'mem_known')
   const what = forget![1].replace(/[.!?]+$/, '')
   if (/^(everything|it all|all|todo)$/i.test(what)) {
     clearMemory()

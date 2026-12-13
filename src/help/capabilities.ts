@@ -134,16 +134,16 @@ export const HELP_ITEMS: HelpItem[] = [
     category: 'floating',
     android: true,
     text: {
-      en: ["Hey Capri", "Turn it on in Settings > Floating Capri. Say \"Hey Capri\", wait for her eye, then talk. English wake words."],
-      es: ["Hey Capri", "Activalo en Ajustes > Capri flotante. Decí \"Hey Capri\", esperá su ojo y hablá."],
-      pt: ["Hey Capri", "Turn it on in Settings > Floating Capri. Say \"Hey Capri\", wait for her eye, then talk. English wake words."],
-      fr: ["Hey Capri", "Turn it on in Settings > Floating Capri. Say \"Hey Capri\", wait for her eye, then talk. English wake words."],
-      de: ["Hey Capri", "Turn it on in Settings > Floating Capri. Say \"Hey Capri\", wait for her eye, then talk. English wake words."],
-      it: ["Hey Capri", "Turn it on in Settings > Floating Capri. Say \"Hey Capri\", wait for her eye, then talk. English wake words."],
-      ja: ["Hey Capri", "Turn it on in Settings > Floating Capri. Say \"Hey Capri\", wait for her eye, then talk. English wake words."],
-      ko: ["Hey Capri", "Turn it on in Settings > Floating Capri. Say \"Hey Capri\", wait for her eye, then talk. English wake words."],
-      ru: ["Hey Capri", "Turn it on in Settings > Floating Capri. Say \"Hey Capri\", wait for her eye, then talk. English wake words."],
-      zh: ["Hey Capri", "Turn it on in Settings > Floating Capri. Say \"Hey Capri\", wait for her eye, then talk. English wake words."]
+      en: ["Say Capri", "Turn it on in Settings > Floating Capri. Say \"Capri\", wait for her eye, then talk. English wake words."],
+      es: ["Say Capri", "Activalo en Ajustes > Capri flotante. Decí \"Capri\", esperá su ojo y hablá."],
+      pt: ["Say Capri", "Turn it on in Settings > Floating Capri. Say \"Capri\", wait for her eye, then talk. English wake words."],
+      fr: ["Say Capri", "Turn it on in Settings > Floating Capri. Say \"Capri\", wait for her eye, then talk. English wake words."],
+      de: ["Say Capri", "Turn it on in Settings > Floating Capri. Say \"Capri\", wait for her eye, then talk. English wake words."],
+      it: ["Say Capri", "Turn it on in Settings > Floating Capri. Say \"Capri\", wait for her eye, then talk. English wake words."],
+      ja: ["Say Capri", "Turn it on in Settings > Floating Capri. Say \"Capri\", wait for her eye, then talk. English wake words."],
+      ko: ["Say Capri", "Turn it on in Settings > Floating Capri. Say \"Capri\", wait for her eye, then talk. English wake words."],
+      ru: ["Say Capri", "Turn it on in Settings > Floating Capri. Say \"Capri\", wait for her eye, then talk. English wake words."],
+      zh: ["Say Capri", "Turn it on in Settings > Floating Capri. Say \"Capri\", wait for her eye, then talk. English wake words."]
     }
   },
   {
