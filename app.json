@@ -1,0 +1,89 @@
+{
+  "expo": {
+    "name": "Capri",
+    "slug": "capri-mobile",
+    "scheme": "capri",
+    "version": "1.6.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0b0708",
+    "ios": {
+      "bundleIdentifier": "dev.capri.mobile",
+      "supportsTablet": true,
+      "config": {
+        "usesNonExemptEncryption": false
+      },
+      "buildNumber": "112"
+    },
+    "android": {
+      "package": "dev.capri.mobile.port",
+      "adaptiveIcon": {
+        "backgroundColor": "#05030f",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png"
+      },
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "com.android.alarm.permission.SET_ALARM"
+      ],
+      "predictiveBackGestureEnabled": false,
+      "versionCode": 160,
+      "blockedPermissions": [
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ]
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-image",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false
+        }
+      ],
+      "expo-secure-store",
+      "expo-localization",
+      "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 220,
+          "resizeMode": "contain",
+          "backgroundColor": "#0b0708"
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Capri listens when you hold the mic button.",
+          "speechRecognitionPermission": "Capri turns what you say into text so she can do it.",
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox",
+            "com.google.android.as"
+          ]
+        }
+      ],
+      "./plugins/with-launcher-queries",
+      "expo-asset",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "buildArchs": [
+              "armeabi-v7a"
+            ],
+            "extraProguardRules": "-keep class com.sun.jna.** { *; }\n-keep class org.vosk.** { *; }\n-dontwarn java.awt.**\n-dontwarn javax.swing.**\n-dontwarn com.sun.jna.**"
+          }
+        }
+      ],
+      "./plugins/with-release-signing"
+    ]
+  }
+}
