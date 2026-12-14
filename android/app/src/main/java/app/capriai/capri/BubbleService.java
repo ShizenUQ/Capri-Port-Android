@@ -374,6 +374,8 @@ public final class BubbleService extends Service {
         herSpot.flags |= WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
         placeBody();
         windows.addView(her, herSpot);
+        // A visible overlay lets Android 14 start the microphone service from here.
+        Ears.start(this);
 
         bin = new TextView(this);
         bin.setText("✕");

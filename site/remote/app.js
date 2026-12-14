@@ -699,7 +699,6 @@
     else if (CapriRemote.info.demo) say('Calls aren\'t in the demo');
     else say(Array.isArray(CapriRemote.info.features) && CapriRemote.info.features.includes('call') ? "This browser can't make calls" : "Calls aren't on Mac or Linux PCs yet");
   });
-  $('#close-chat').addEventListener('click', openMenu);
   for (const button of actions.querySelectorAll('.feat[aria-disabled="true"]')) {
     let soonTimer = 0;
     button.addEventListener('click', () => {

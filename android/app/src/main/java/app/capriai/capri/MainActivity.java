@@ -139,7 +139,6 @@ public final class MainActivity extends Activity {
         visible = false;
         if (bubbleWanted() && Settings.canDrawOverlays(this)) {
             BubbleService.show(this);
-            Ears.start(this);
         } else if (!Notify.listening(this) || !ListenService.start(this)) {
             web.onPause();
         }
